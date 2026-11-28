@@ -246,6 +246,27 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
     } catch { return [500, {}] }
   }
 
+  /* ── One picture of a page, for the phone app (it asks again every second or two while it looks) ── */
+
+  // → { jpeg: Buffer, w, h } | null; width: at most this wide (the phone's screen), the page's own size otherwise
+  async function shot(port, id, width = 0) {
+    port = Number(port)
+    if (!allowed.has(port)) await list()
+    if (!allowed.has(port)) return null
+    const c = await pageConn(port, String(id))
+    if (!c) return null
+    try {
+      const m = await c.ask('Page.getLayoutMetrics')
+      const v = m.cssVisualViewport || m.visualViewport || {}
+      const w = Math.round(v.clientWidth || 0), h = Math.round(v.clientHeight || 0)
+      const scale = w && width > 0 && width < w ? Math.max(0.2, width / w) : 1
+      const params = { format: 'jpeg', quality: 60, ...(w && h ? { clip: { x: v.pageX || 0, y: v.pageY || 0, width: w, height: h, scale } } : {}) }
+      // a headless tab behind another is not drawn: the picture would never come, so it comes to the front first
+      const r = await c.ask('Page.captureScreenshot', params).catch(async () => { await c.ask('Page.bringToFront').catch(() => {}); return c.ask('Page.captureScreenshot', params) })
+      return r?.data ? { jpeg: Buffer.from(r.data, 'base64'), w, h } : null
+    } catch { return null }
+  }
+
   /* ── The shared browser ── */
 
   const sharedAlive = () => !!shared && shared.proc.exitCode === null && !shared.proc.killed
@@ -279,5 +300,5 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
   const sharedPort = () => (sharedAlive() ? shared.port : 0)
   process.on('exit', stopShared)
 
-  return { list, stream, act, startShared, stopShared, sharedPort }
+  return { list, stream, act, shot, startShared, stopShared, sharedPort }
 }

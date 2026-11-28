@@ -79,32 +79,108 @@ export function createArtifacts({ dataDir, notifyPages = () => {} }) {
   const count = () => list.length
   const latest = () => list[0]?.at || 0
 
-  // GET /artifact/<id>/<rel>: the artifact itself, or a file below its folder
-  async function serve(res, rest) {
-    const [id, ...parts] = rest.split('/')
+  // the file an artifact's <rel> names: the artifact itself (no rel), or a web file below its folder, never a dot file
+  // nor one a link leads out of the folder → { real, type, size, rel } | null
+  async function find(id, rel) {
     const a = list.find((x) => x.id === id)
-    if (!a) { res.writeHead(404).end(); return }
+    if (!a) return null
     const dir = path.dirname(a.path)
-    let rel
-    try { rel = parts.map((p) => decodeURIComponent(p)).join('/') } catch { res.writeHead(400).end(); return }
     if (!rel || rel === path.basename(a.path)) rel = path.basename(a.path)
-    if (rel.split('/').some((p) => !p || p.startsWith('.') || /[\\:]/.test(p))) { res.writeHead(404).end(); return }
+    if (rel.split('/').some((p) => !p || p.startsWith('.') || /[\\:]/.test(p))) return null
     const target = path.join(dir, ...rel.split('/'))
     const type = TYPES[path.extname(target).toLowerCase()]
-    if (!type) { res.writeHead(404).end(); return }
+    if (!type) return null
     try {
       const [realDir, real] = await Promise.all([fsp.realpath(dir), fsp.realpath(target)])
       const r = path.relative(realDir, real)
-      if (!r || r.startsWith('..') || path.isAbsolute(r)) { res.writeHead(404).end(); return }
+      if (!r || r.startsWith('..') || path.isAbsolute(r)) return null
       const st = await fsp.stat(real)
-      if (!st.isFile() || st.size > MAX_FILE) { res.writeHead(404).end(); return }
-      res.writeHead(200, {
-        'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
-        'content-security-policy': SANDBOX, 'referrer-policy': 'no-referrer',
-      })
-      fs.createReadStream(real).pipe(res)
-    } catch { res.writeHead(404).end() }
+      if (!st.isFile() || st.size > MAX_FILE) return null
+      return { real, type, size: st.size, rel }
+    } catch { return null }
   }
 
-  return { add, remove, info, count, latest, serve }
+  // GET /artifact/<id>/<rel>: the artifact itself, or a file below its folder
+  async function serve(res, rest) {
+    const [id, ...parts] = rest.split('/')
+    let rel
+    try { rel = parts.map((p) => decodeURIComponent(p)).join('/') } catch { res.writeHead(400).end(); return }
+    const f = await find(id, rel)
+    if (!f) { res.writeHead(404).end(); return }
+    res.writeHead(200, {
+      'content-type': f.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+      'content-security-policy': SANDBOX, 'referrer-policy': 'no-referrer',
+    })
+    fs.createReadStream(f.real).on('error', () => { try { res.end() } catch {} }).pipe(res)
+  }
+
+  /* ── For the phone app: the artifact in one piece ──
+     The app has no address on this PC to load a page's styles and pictures from (the relay carries one answer per
+     request), so a page comes with what sits beside it written into it: its style sheets and scripts inline, its
+     pictures and fonts as data: addresses. What is not below its folder, or would make it too large, is left as it was. */
+
+  const RELATIVE = (u) => !!u && !/^([a-z][a-z0-9+.-]*:|\/\/|#|\/)/i.test(u)
+  const BUNDLE_MAX = 14 * 1024 * 1024   // base64 on the way grows it by a third; the relay carries 20 MB
+  const decodeSafe = (s) => { try { return decodeURIComponent(s) } catch { return s } }
+  // a/b/c.css + ../img/x.png → a/img/x.png (null when it climbs out of the folder)
+  function join(from, u) {
+    const out = from.split('/').slice(0, -1)
+    for (const p of decodeSafe(u.split(/[?#]/)[0]).split('/')) {
+      if (!p || p === '.') continue
+      if (p === '..') { if (!out.length) return null; out.pop() } else out.push(p)
+    }
+    return out.join('/')
+  }
+  // replace each match with what an async function gives, one at a time (what is taken in is counted)
+  async function swap(s, re, fn) {
+    let out = '', at = 0
+    for (const m of s.matchAll(re)) { out += s.slice(at, m.index) + (await fn(m)); at = m.index + m[0].length }
+    return out + s.slice(at)
+  }
+
+  // → { type, body: Buffer, name } | null
+  async function bundle(id) {
+    const entry = await find(id, '')
+    if (!entry) return null
+    const body = await fsp.readFile(entry.real)
+    if (!/^text\/html/.test(entry.type)) return { type: entry.type, body, name: entry.rel }
+    let used = body.length
+    const take = async (from, u) => {
+      if (!RELATIVE(u)) return null
+      const rel = join(from, u)
+      const f = rel && (await find(id, rel))
+      if (!f || used + f.size * 1.34 > BUNDLE_MAX) return null
+      used += Math.ceil(f.size * 1.34)
+      return { ...f, buf: await fsp.readFile(f.real) }
+    }
+    const dataUrl = (f) => 'data:' + f.type.split(';')[0] + ';base64,' + f.buf.toString('base64')
+    const css = (s, from) => swap(s, /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, async (m) => {
+      const f = await take(from, m[2].trim())
+      return f ? 'url("' + dataUrl(f) + '")' : m[0]
+    })
+    const at = entry.rel
+    let html = body.toString('utf8')
+    // <link rel=stylesheet href=…> → <style>
+    html = await swap(html, /<link\b[^>]*>/gi, async (m) => {
+      if (!/\brel\s*=\s*['"]?stylesheet/i.test(m[0])) return m[0]
+      const href = /\bhref\s*=\s*(['"])(.*?)\1/i.exec(m[0])?.[2]
+      const f = href && (await take(at, href))
+      return f ? '<style>' + (await css(f.buf.toString('utf8'), f.rel)).replace(/<\/style/gi, '<\\/style') + '</style>' : m[0]
+    })
+    // <script src=…></script> → its code inline (a module's own imports are not followed)
+    html = await swap(html, /<script\b([^>]*?)\s+src\s*=\s*(['"])(.*?)\2([^>]*)>\s*<\/script>/gi, async (m) => {
+      const f = await take(at, m[3])
+      return f ? '<script' + m[1] + m[4] + '>' + f.buf.toString('utf8').replace(/<\/script/gi, '<\\/script') + '</script>' : m[0]
+    })
+    // <style> blocks: their url()s
+    html = await swap(html, /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, async (m) => m[1] + (await css(m[2], at)) + m[3])
+    // pictures, media, icons → data:
+    html = await swap(html, /(<(?:img|source|video|audio|input|image|use|link)\b[^>]*?\s(?:src|poster|href|xlink:href)\s*=\s*)(['"])(.*?)\2/gi, async (m) => {
+      const f = await take(at, m[3])
+      return f && !/^text\//.test(f.type) ? m[1] + m[2] + dataUrl(f) + m[2] : m[0]
+    })
+    return { type: entry.type, body: Buffer.from(html, 'utf8'), name: entry.rel }
+  }
+
+  return { add, remove, info, count, latest, serve, bundle }
 }

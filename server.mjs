@@ -176,6 +176,17 @@ async function saveCompact(body) {
   if (window !== was.window) agents.compactChanged().catch(() => {})
   return 200
 }
+// What the phone app may see beyond the conversations, each turned on in the account window: the artifacts, and the
+// browsers' pages as pictures. Off at first — a picture cannot be masked as titles and addresses are. Set only from
+// this PC (POST /settings/phone is not under /api/, so the relay never carries it): the phone cannot turn them on.
+let phoneConf = (() => { const p = loadConfig().phone || {}; return { artifacts: p.artifacts === true, browser: p.browser === true } })()
+async function savePhone(body) {
+  const next = { ...phoneConf }
+  for (const k of ['artifacts', 'browser']) if (typeof body[k] === 'boolean') next[k] = body[k]
+  const code = await editConfig((config) => { config.phone = next })
+  if (code === 200) phoneConf = next
+  return code
+}
 async function saveProjectName(body) {
   const key = String(body.project || '').toLowerCase()
   if (!PROJECT_KEY.test(key)) return 400
@@ -2266,6 +2277,8 @@ const server = http.createServer(async (req, res) => {
       // the person driving a page from the browser panel: not under /api/, so the phone app's relay never carries it,
       // as it never carries the picture it is driven by
       if (url.pathname === '/browser/act') { const [code, o] = await browsers.act(body.port, body.id || '', body); json(code, o); return }
+      // what the phone app may see (the account window); not under /api/, so the phone cannot turn it on itself
+      if (url.pathname === '/settings/phone') { json(await savePhone(body), { phone: { ...phoneConf } }); return }
       if (url.pathname === '/api/project-check') { json(await saveProjectCheck(body), {}); return }
       if (url.pathname === '/api/compact') { json(await saveCompact(body), {}); return }
       if (url.pathname === '/api/order') { json(await saveOrder(body), {}); return }
@@ -2306,7 +2319,34 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/cloud') {
       // whose account this PC is linked to is private too
       if (!sameToken(url.searchParams.get('token') || '')) { res.writeHead(403).end(); return }
-      json(200, await cloud.info(url.searchParams.get('fresh') === '1'))
+      json(200, { ...(await cloud.info(url.searchParams.get('fresh') === '1')), phone: { ...phoneConf } })
+      return
+    }
+    // For the phone app, when the person has let it see them (phoneConf): the artifacts, each in one piece, and a
+    // picture of a browser's page. The token is needed as for every read the relay makes.
+    if (url.pathname.startsWith('/api/phone/')) {
+      if (!sameToken(url.searchParams.get('token') || '')) { res.writeHead(403).end(); return }
+      const p = url.pathname.slice(11)
+      if (p === 'artifacts' || p === 'artifact') {
+        if (!phoneConf.artifacts) { json(403, { error: 'phone_off' }); return }
+        if (p === 'artifacts') {
+          // no paths on this PC: the name of the file is enough to know it
+          json(200, { list: (await artifacts.info()).map(({ path: _, ...x }) => x) })
+          return
+        }
+        const a = await artifacts.bundle(url.searchParams.get('id') || '')
+        if (!a) { json(404, { error: 'missing' }); return }
+        res.writeHead(200, { 'content-type': a.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(a.body)
+        return
+      }
+      if (p === 'browser/shot') {
+        if (!phoneConf.browser) { json(403, { error: 'phone_off' }); return }
+        const s = await browsers.shot(url.searchParams.get('port'), url.searchParams.get('id') || '', Math.min(2000, Number(url.searchParams.get('w')) || 0))
+        if (!s) { json(404, { error: 'gone' }); return }
+        res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-page-size': s.w + 'x' + s.h }).end(s.jpeg)
+        return
+      }
+      json(404, {})
       return
     }
     if (url.pathname === '/api/browsers') {
