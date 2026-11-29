@@ -3797,6 +3797,20 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
     d.addEventListener('pointerdown', () => raiseWin(w), true);
     d.addEventListener('focusin', () => raiseWin(w));
     d.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); foldWin(w.name); } });
+    if (!winFrame.esc) {
+      // focus loose on the page — after Esc folded one (its focus goes with it), after a click on a window's text or on the
+      // org chart — Esc still folds the front window. Heard on window, after the page's own Esc (a menu, the office drawer),
+      // which marks it handled; never while a modal dialog is up or something that takes keys has focus
+      winFrame.esc = true;
+      addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+        const tg = e.target;
+        if (tg !== document.body && tg !== document.documentElement && !dockBox.contains(tg)) return;
+        if (document.querySelector('dialog[open]:not(.awin)')) return;
+        const f = frontWin();
+        if (f) { e.preventDefault(); foldWin(f.name); }
+      });
+    }
     const handle = (e) => !e.target.closest('button,input,textarea,select,a,label') && !narrowScreen();
     head.addEventListener('dblclick', (e) => { if (handle(e)) toggleMax(d, null); });
     head.addEventListener('pointerdown', (e) => {
@@ -5842,7 +5856,7 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
   });
   officeGrip.addEventListener('dblclick', () => { officeDrawer.style.width = ''; try { localStorage.removeItem('am.odw'); } catch (e) {} });
   function officeShow(kind) { officePanel = officePanel === kind && !kind.endsWith('!') ? null : kind.replace('!', ''); if (last) render(last); }
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && officePanel && !document.querySelector('dialog[open]:not(.awin)')) { officePanel = null; officeDrawer.hidden = true; } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && officePanel && !document.querySelector('dialog[open]:not(.awin)')) { e.preventDefault(); officePanel = null; officeDrawer.hidden = true; } });
   const officeBar = el('div', 'otools');
   function officeTools(p) {
     const bar = officeBar;
@@ -6375,7 +6389,7 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
     const show = (on) => { menu.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
     btn.addEventListener('click', (e) => { e.stopPropagation(); show(menu.hidden); });
     document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) show(false); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { show(false); btn.focus(); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); show(false); btn.focus(); } });
     for (const id of ['acct-btn', 'cloud-btn', 'about-btn']) $(id).addEventListener('click', () => show(false));
   }
   // light, dark or as the system is: kept in the browser; in the desktop app the window's own parts follow too
@@ -6795,15 +6809,25 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
   }
   // one poll at a time: asked again meanwhile (a burst of 'changed', a click), it polls once more when this one is done.
   // Two at once would each leave a timer behind, one of which no clearTimeout could reach — a loop for good.
-  let ticking = false, tickAgain = false;
+  let ticking = false, tickAgain = false, tickFails = 0, drawErr = '';
   async function tick() {
     if (ticking) { tickAgain = true; return; }
     ticking = true;
+    let data = null;
     try {
       // the language goes along, so the sessions are told which one to write to the person in
       const r = await fetch('/api/state?visible=' + (document.hidden ? 0 : 1) + '&lang=' + lang, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
       if (!r.ok) throw new Error(String(r.status));
-      const data = await r.json();
+      data = await r.json();
+      tickFails = 0;
+    } catch (e) {
+      // the server not reached: said after two misses in a row, so one dropped request (the app busy for a moment) is not
+      // taken for the server gone; asked again soon meanwhile
+      if (++tickFails >= 2) { setLive(false); notice(t('noServer')); }
+    }
+    // reached, but drawing what came failed: the page says so in the console and keeps going — it is not the server's doing,
+    // and saying the server is gone would be wrong
+    if (data) try {
       if (data.token) token = data.token;
       if (JSON.stringify(data.skin || null) !== skinSig) loadSkins(JSON.stringify(data.skin || null));
       // nothing changed: leave the page as it is (redrawn every 30 s anyway, for the relative times); a request's
@@ -6813,12 +6837,14 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
       if (!document.hidden && (sig !== lastSig || Date.now() - lastDraw > 30000)) { lastSig = sig; lastDraw = Date.now(); render(data); }
       else { last = data; approvalsNode(data); if (document.hidden) alertUsage(data.usage); }
       alertAsks(data);
-      setLive(true); notice('');
+      drawErr = '';
     } catch (e) {
-      setLive(false); notice(t('noServer'));
+      const m = String(e?.stack || e);
+      if (m !== drawErr) { drawErr = m; console.error('drawing the state failed', e); }
     }
+    if (data) { setLive(true); notice(''); }
     ticking = false; clearTimeout(timer);
-    if (tickAgain) { tickAgain = false; timer = setTimeout(tick, 150); return; }
+    if (tickAgain || (!data && tickFails === 1)) { tickAgain = false; timer = setTimeout(tick, data ? 150 : 2000); return; }
     timer = setTimeout(tick, document.hidden ? POLL_MS * 5 : (last?.approvals?.length ? FAST_MS : POLL_MS));
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { clearTimeout(timer); tick(); } });

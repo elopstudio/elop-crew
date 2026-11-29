@@ -226,8 +226,8 @@ app, the app's own (show or hide the window, zoom, reload, back and forward).
   underneath — robot cards, tabs and requests still work. Clicking a robot whose window is open brings that window
   forward instead of opening another. On a phone-sized screen a window fills the screen and only one is open at a time.
 - **The bar of chips.** Every agent window has a chip in a bar along the bottom of the page, showing its robot, name and
-  state (`!` while it waits for you). **_** (Minimise) at the top right of a window, or **Esc** inside it, folds it into
-  its chip. A folded window keeps following its conversation: replies that arrive meanwhile show as a number on the chip.
+  state (`!` while it waits for you). **_** (Minimise) at the top right of a window, or **Esc** (inside it, or with
+  nothing else taking keys — the front one each time), folds it into its chip. A folded window keeps following its conversation: replies that arrive meanwhile show as a number on the chip.
   A click on a chip opens a folded window on the same tab with your unfinished message still in the box, brings an open
   one to the front, or folds the front one. With two or more open, **▦ Side by side** at the end of the bar lays them
   out: two in halves, three as one half and two quarters, four in quarters. **Ctrl + 1 … 9** does the same as a click on
