@@ -16,7 +16,10 @@ const CSS = `
 .office{display:grid;grid-template-columns:minmax(0,1fr) 300px;height:clamp(480px,calc(100vh - 214px),1400px);border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface-2)}
 .office .ostage{position:relative;overflow:hidden;min-width:0}
 .office .oside{border-left:1px solid var(--line);background:var(--surface);padding:14px;display:flex;flex-direction:column;gap:14px;overflow:auto;min-height:0}
-@media (max-width:900px){.office{grid-template-columns:minmax(0,1fr)}.office .oside{display:none}}
+@media (max-width:900px){.office{grid-template-columns:minmax(0,1fr)}.office .oside{display:none}.office .ohud.oside-t{display:none}}
+.office.noside{grid-template-columns:minmax(0,1fr)}.office.noside .oside{display:none}
+.office .ohud.oside-t button{width:auto;padding:0 9px;display:inline-flex;align-items:center;gap:5px;font:700 12px var(--sans, inherit)}
+.office .ohud.oside-t svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8}
 .office .oside h4{margin:0 0 8px;font-size:11.5px;color:var(--faint);letter-spacing:.06em;font-weight:700}
 .office .ocard{border:1px solid var(--line);border-radius:12px;padding:12px;background:linear-gradient(180deg,var(--surface),var(--surface-2))}
 .office .ocard.asking{border:2px solid var(--wait);box-shadow:0 0 0 4px var(--wait-soft, rgba(140,106,16,.12))}
@@ -144,13 +147,24 @@ export function createOffice(api) {
   const t = api.t;
   const el = document.createElement('div');
   el.className = 'office';
-  el.innerHTML = '<div class="ostage"><canvas></canvas><div class="oov"></div><div class="ohudwrap"><div class="ohud"><span class="oname"></span></div><div class="ohud"><button type="button" data-z="out">−</button><span class="ozv"></span><button type="button" data-z="in">+</button></div><div class="oslot"></div></div><div class="ohint"></div></div>'
+  el.innerHTML = '<div class="ostage"><canvas></canvas><div class="oov"></div><div class="ohudwrap"><div class="ohud"><span class="oname"></span></div><div class="ohud"><button type="button" data-z="out">−</button><span class="ozv"></span><button type="button" data-z="in">+</button></div><div class="oslot"></div><div class="ohud oside-t"><button type="button"></button></div></div><div class="ohint"></div></div>'
     + '<aside class="oside"><div class="osel"></div><div class="ofeedbox"><h4></h4><div class="ofeed"></div></div></aside>';
   const stage = el.querySelector('.ostage'), canvas = el.querySelector('canvas'), ov = el.querySelector('.oov'), slot = el.querySelector('.oslot');
   const side = el.querySelector('.oside'), selBox = el.querySelector('.osel'), feedBox = el.querySelector('.ofeed');
   side.querySelector('h4').textContent = t('officeFeed');
   feedBox.innerHTML = `<div class="none">${esc(t('officeFeedNone'))}</div>`;
   el.querySelector('.ohint').textContent = t('officeHint');
+  // the side panel (the selected agent and what just happened) folds away for a wider room; the choice is kept
+  const sideBtn = el.querySelector('.oside-t button');
+  const sideIcon = (open) => `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/>${open ? '<path d="M5 6l2 2-2 2"/>' : '<path d="M7 6L5 8l2 2"/>'}</svg>`;
+  function setSide(open) {
+    el.classList.toggle('noside', !open);
+    sideBtn.innerHTML = sideIcon(open) + esc(t(open ? 'officeSideHide' : 'officeSideShow'));
+    sideBtn.setAttribute('aria-expanded', String(open));
+    try { localStorage.setItem('office.side', open ? '1' : '0'); } catch (e) {}
+  }
+  sideBtn.addEventListener('click', () => setSide(el.classList.contains('noside')));
+  setSide((() => { try { return localStorage.getItem('office.side') !== '0'; } catch (e) { return true; } })());
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
   catch (e) { el.replaceChildren(Object.assign(document.createElement('div'), { className: 'onogl', textContent: t('officeNoGL') })); return { el, slot: document.createElement('div'), update() {}, wake() {} }; }
