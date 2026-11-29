@@ -763,11 +763,9 @@ dialog.detail.awin{position:fixed;inset:auto;margin:0;box-sizing:border-box;max-
 dialog.detail.awin.front{box-shadow:0 0 0 1px var(--accent),0 20px 60px var(--bot-shadow)}
 dialog.detail.awin.folded{display:none}
 dialog.detail.awin .dh{cursor:move;user-select:none}
-dialog.detail.awin.max[open]{left:8px!important;top:8px!important;width:calc(100vw - 16px)!important;height:calc(100vh - 16px)!important;resize:none}
-body.docked dialog.detail.awin.max[open]{height:calc(100vh - 76px)!important}
+dialog.detail.awin.max[open]{left:8px!important;top:8px!important;width:calc(100vw - 16px)!important;height:calc(100vh - 92px)!important;resize:none}
 @media (max-width:720px){
-  dialog.detail.awin[open]{left:0!important;top:0!important;width:100vw!important;height:100dvh!important;min-width:0;border:0;border-radius:0;resize:none}
-  body.docked dialog.detail.awin[open]{height:calc(100dvh - 60px)!important}
+  dialog.detail.awin[open]{left:0!important;top:0!important;width:100vw!important;height:calc(100dvh - 84px)!important;min-width:0;border:0;border-radius:0;resize:none}
   dialog.detail.awin .dh{cursor:default}
 }
 .dock .dchip.front{background:var(--surface-2)}
@@ -3772,7 +3770,9 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
     restack(); saveWins();
     if (last) approvalsNode(last);
   }
-  const dockRoom = () => (document.body.classList.contains('docked') ? 64 : 0);
+  // the band along the bottom kept clear: the chips (every open window has one) and the assistant's button sit there, above
+  // the windows, and would cover a window's message box — a click meant for the box would fold a window or open the assistant
+  const dockRoom = () => 84;
   // where a window goes: where it was last, or the middle (a little lower and to the right of each one already open)
   function placeWin(w) {
     if (narrowScreen()) return;   // the whole screen, from the CSS
@@ -3782,11 +3782,11 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
     const ww = Math.min(980, vw - 32), h = Math.min(920, vh - 32), n = Math.max(0, openWins().length - 1);
     setGeo(w, { x: Math.max(16, (vw - ww) / 2 + n * 28), y: Math.max(16, (vh - h) / 2 + n * 28), w: ww, h });
   }
-  // kept on screen: at least its header can always be taken hold of
+  // kept on screen and above the bottom band: it can be moved sideways partly off screen, never down under the chips
   function setGeo(w, g, save) {
-    const vw = innerWidth, vh = innerHeight;
-    g.w = Math.round(Math.max(360, Math.min(g.w, vw))); g.h = Math.round(Math.max(280, Math.min(g.h, vh - dockRoom())));
-    g.x = Math.round(Math.min(Math.max(g.x, 80 - g.w), vw - 80)); g.y = Math.round(Math.min(Math.max(g.y, 0), vh - 56));
+    const vw = innerWidth, room = innerHeight - dockRoom();
+    g.w = Math.round(Math.max(360, Math.min(g.w, vw))); g.h = Math.round(Math.max(280, Math.min(g.h, room - 8)));
+    g.x = Math.round(Math.min(Math.max(g.x, 80 - g.w), vw - 80)); g.y = Math.round(Math.max(0, Math.min(g.y, room - g.h)));
     Object.assign(w.d.style, { left: g.x + 'px', top: g.y + 'px', width: g.w + 'px', height: g.h + 'px' });
     w.geo = g;
     if (save) { winSaved.geo[w.name] = g; saveWins(); }

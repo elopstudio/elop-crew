@@ -221,7 +221,8 @@ app, the app's own (show or hide the window, zoom, reload, back and forward).
 - **Windows, side by side.** Each agent opens in a window of its own that floats over the page, so you can talk to
   several at once: up to four are open together (a fifth folds away the one used longest ago). Drag a window by its
   header, size it by its bottom-right corner, and a click anywhere in it brings it to the front (it gets a coloured
-  edge); a double click on the header fills the screen and a second one brings it back. The page itself stays usable
+  edge); a double click on the header fills the screen and a second one brings it back. Windows stay above the band
+  along the bottom where the chips and the assistant's button sit, so neither ever covers a window's message box. The page itself stays usable
   underneath — robot cards, tabs and requests still work. Clicking a robot whose window is open brings that window
   forward instead of opening another. On a phone-sized screen a window fills the screen and only one is open at a time.
 - **The bar of chips.** Every agent window has a chip in a bar along the bottom of the page, showing its robot, name and
