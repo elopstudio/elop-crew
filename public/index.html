@@ -1753,6 +1753,49 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
   // each agent window holds its own streams: { es, subES, ctl, tick }; liveCtls has the conversations of all of them
   let acctTimer = null;
   const liveCtls = new Set();
+  // every window's streams on one connection (/live-mux): a browser keeps at most six open to a server, and a stream per
+  // window (folded ones too) filled them — the page's own requests then waited until it said the server was gone. Each
+  // stream is handed back as something used like an EventSource: addEventListener, onerror, close
+  const mux = (() => {
+    let es = null, id = '', n = 0;
+    const subs = new Map();   // key → { src, ask }
+    const post = async (body) => {
+      const go = () => fetch('/live-mux', { method: 'POST', headers: { 'content-type': 'application/json', 'x-monitor-token': token }, body: JSON.stringify({ c: id, ...body }) });
+      try { let r = await go(); if (r.status === 403) { await refreshToken(); r = await go(); } return r.ok; } catch (e) { return false; }
+    };
+    const ask = (k, x) => post({ k, ...x.ask }).then((ok) => { if (!ok && subs.get(k) === x) x.src.fail(); });
+    function connect() {
+      es = new EventSource('/live-mux?token=' + encodeURIComponent(token));
+      es.addEventListener('hello', (ev) => { id = JSON.parse(ev.data); for (const [k, x] of subs) ask(k, x); });
+      es.addEventListener('m', (ev) => {
+        const d = ev.data, a = d.indexOf(' '), b = d.indexOf(' ', a + 1);
+        subs.get(d.slice(0, a))?.src.emit(d.slice(a + 1, b), d.slice(b + 1));
+      });
+      // dropped: each stream says it is off; the browser connects again by itself and hello asks for them again. Refused
+      // (the server started again with a new token): connected anew with the token asked for again
+      es.onerror = () => {
+        id = '';
+        for (const x of subs.values()) x.src.fail();
+        if (es.readyState === 2) { es = null; setTimeout(async () => { await refreshToken(); if (!es && subs.size) connect(); }, 3000); }
+      };
+    }
+    return {
+      open(what) {
+        const k = 's' + (++n), on = {};
+        const src = {
+          onerror: null,
+          addEventListener(type, fn) { (on[type] ||= []).push(fn); },
+          emit(type, data) { if (type === 'gone') return src.fail(); for (const fn of on[type] || []) fn({ data }); },
+          fail() { src.onerror?.(); },
+          close() { if (subs.delete(k) && id) post({ k, close: true }); },
+        };
+        const x = { src, ask: what };
+        subs.set(k, x);
+        if (!es) connect(); else if (id) ask(k, x);
+        return src;
+      },
+    };
+  })();
   function stopSub(h) { if (h?.subES) { h.subES.close(); h.subES = null; } }
   function stopStream(h) { if (!h) return; if (h.es) { h.es.close(); h.es = null; } if (h.ctl) liveCtls.delete(h.ctl); h.ctl = null; clearInterval(h.tick); h.tick = null; stopSub(h); }
   // the shared dialog (an account, a list, the history) shows something else or closes: its own timer stops
@@ -2081,7 +2124,7 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
     wrap.onUi = (fn) => { onUi = fn; };
     if (s.managed && !sub) {
       try {
-        const es = host.es = new EventSource('/api/agent-stream?id=' + encodeURIComponent(str(s.agentId)) + '&token=' + encodeURIComponent(token));
+        const es = host.es = mux.open({ kind: 'agent', id: str(s.agentId) });
         es.addEventListener('init', (ev) => {
           const d = JSON.parse(ev.data);
           pane.replaceChildren(tail); tools.clear(); open.clear(); blocks.clear();
@@ -2098,7 +2141,7 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
       return wrap;
     }
     try {
-      const es = new EventSource('/api/live?session=' + encodeURIComponent(str(s.name)) + (sub ? '&sub=' + encodeURIComponent(sub) : '') + '&token=' + encodeURIComponent(token));
+      const es = mux.open({ kind: 'live', session: str(s.name), sub: sub || '' });
       if (sub) host.subES = es; else host.es = es;
       es.addEventListener('init', (ev) => { pane.replaceChildren(tail); tools.clear(); open.clear(); replaying = true; try { put(JSON.parse(ev.data)); } finally { replaying = false; } state.textContent = ''; state.className = 'lstate on'; toBottom(); });
       es.addEventListener('add', (ev) => put(JSON.parse(ev.data)));

@@ -225,6 +225,8 @@ app, the app's own (show or hide the window, zoom, reload, back and forward).
   along the bottom where the chips and the assistant's button sit, so neither ever covers a window's message box. The page itself stays usable
   underneath — robot cards, tabs and requests still work. Clicking a robot whose window is open brings that window
   forward instead of opening another. On a phone-sized screen a window fills the screen and only one is open at a time.
+  All the windows' conversations come over one connection to the monitor, however many are open or folded: a browser
+  keeps only six open to a server, and one per window would leave the page's own requests waiting.
 - **The bar of chips.** Every agent window has a chip in a bar along the bottom of the page, showing its robot, name and
   state (`!` while it waits for you). **_** (Minimise) at the top right of a window, or **Esc** (inside it, or with
   nothing else taking keys — the front one each time), folds it into its chip. A folded window keeps following its conversation: replies that arrive meanwhile show as a number on the chip.

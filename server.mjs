@@ -17,6 +17,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { spawn, execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createAgents, systemNote, systemNoteText } from './agents.mjs'
@@ -1298,6 +1299,55 @@ async function streamSession(req, res, name, sub) {
   req.on('close', () => { clearInterval(timer); clearInterval(ping) })
 }
 
+/* ── One stream for a page's conversation windows ── */
+
+// A browser keeps at most 6 connections open to one server. A stream per conversation window (a folded one keeps its own,
+// to count new replies) and the page's own filled them: the page's next request waited for a free one, timed out, and the
+// page said the server could not be reached. The page opens this one stream and asks for each window's stream on it; each
+// runs as if asked on its own, and what it writes goes out here, tagged with the window's key. Not under /api/: the
+// phone's relay does not carry it.
+const muxes = new Map()   // id → { res, subs: Map(key → the stream's request, to close it) }
+function muxOpen(req, res) {
+  const id = crypto.randomUUID(), m = { res, subs: new Map() }
+  res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive' })
+  res.write('retry: 2000\n\nevent: hello\ndata: ' + JSON.stringify(id) + '\n\n')
+  muxes.set(id, m)
+  const ping = setInterval(() => { try { res.write(': ping\n\n') } catch {} }, 15000)
+  req.on('close', () => { clearInterval(ping); muxes.delete(id); for (const r of m.subs.values()) r.end(); m.subs.clear() })
+}
+async function muxSub(body) {
+  const m = muxes.get(String(body.c || '')), k = String(body.k || '')
+  if (!m || !/^[\w-]{1,40}$/.test(k)) return [404, {}]
+  m.subs.get(k)?.end(); m.subs.delete(k)
+  if (body.close) return [200, {}]
+  // the request and response the stream is given: closing is 'close' on the one, what it writes is cut into its events
+  const sreq = new EventEmitter()
+  sreq.end = () => { if (!sreq.closed) { sreq.closed = true; sreq.emit('close') } }
+  const out = (type, data) => { if (!sreq.closed) try { m.res.write('event: m\ndata: ' + (k + ' ' + type + ' ' + data).split('\n').join('\ndata: ') + '\n\n') } catch {} }
+  let pending = ''
+  const sres = {
+    writeHead(code) { if (code !== 200) out('gone', String(code)); return sres },
+    end() { return sres },
+    write(chunk) {
+      pending += String(chunk)
+      for (let i; (i = pending.indexOf('\n\n')) >= 0;) {
+        const frame = pending.slice(0, i), data = []
+        pending = pending.slice(i + 2)
+        let type = 'message'
+        for (const l of frame.split('\n')) { if (l.startsWith('event: ')) type = l.slice(7); else if (l.startsWith('data: ')) data.push(l.slice(6)) }
+        if (data.length) out(type, data.join('\n'))
+      }
+      return true
+    },
+  }
+  m.subs.set(k, sreq)
+  if (body.kind === 'agent') agents.stream(sreq, sres, String(body.id || ''))
+  else await streamSession(sreq, sres, String(body.session || ''), String(body.sub || ''))
+  // closed while it was starting, before it listened: told again
+  if (sreq.closed) sreq.emit('close')
+  return [200, {}]
+}
+
 /* ── Messages from the page to an agent ───────── */
 
 // hooks/inbox.mjs runs in the background after each turn (Stop hook with asyncRewake) and waits here.
@@ -2272,6 +2322,7 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/upload') { const [code, o] = await saveUpload(req, url); json(code, o); return }
       if (url.pathname === '/claude/file') { const [code, o] = await claudeFiles.write(await readBody(req, 2 * 1024 * 1024)); json(code, o); return }
       const body = await readBody(req)
+      if (url.pathname === '/live-mux') { const [code, o] = await muxSub(body); json(code, o); return }
       if (url.pathname === '/hook/prompt') { json(200, await agents.prompt(body)); return }
       if (url.pathname === '/hook/crew') { json(200, { text: await bus.tool(body) }); return }
       if (url.pathname === '/hook/assistant') { json(200, { text: await assistant.tool(body) }); return }
@@ -2453,6 +2504,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/img/result') {
       if (!sameToken(url.searchParams.get('token') || '')) { res.writeHead(403).end(); return }
       await resultImage(req, res, url)
+      return
+    }
+    if (url.pathname === '/live-mux') {
+      if (!sameToken(url.searchParams.get('token') || '')) { res.writeHead(403).end(); return }
+      muxOpen(req, res)
       return
     }
     if (url.pathname === '/api/live') {
