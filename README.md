@@ -228,8 +228,8 @@ app, the app's own (show or hide the window, zoom, reload, back and forward).
   All the windows' conversations come over one connection to the monitor, however many are open or folded: a browser
   keeps only six open to a server, and one per window would leave the page's own requests waiting.
 - **The bar of chips.** Every agent window has a chip in a bar along the bottom of the page, showing its robot, name and
-  state (`!` while it waits for you). **_** (Minimise) at the top right of a window, or **Esc** (inside it, or with
-  nothing else taking keys — the front one each time), folds it into its chip. A folded window keeps following its conversation: replies that arrive meanwhile show as a number on the chip.
+  state (`!` while it waits for you). **_** (Minimise) at the top right of a window folds it into its chip;
+  **Esc** closes it, chip and all (inside it, or with nothing else taking keys — the front one each time). A folded window keeps following its conversation: replies that arrive meanwhile show as a number on the chip.
   A click on a chip opens a folded window on the same tab with your unfinished message still in the box, brings an open
   one to the front, or folds the front one. With two or more open, **▦ Side by side** at the end of the bar lays them
   out: two in halves, three as one half and two quarters, four in quarters. **Ctrl + 1 … 9** does the same as a click on

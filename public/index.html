@@ -3834,15 +3834,15 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
     w.geo = g;
     if (save) { winSaved.geo[w.name] = g; saveWins(); }
   }
-  // moved by its header, sized by its corner, to the front by a click anywhere in it; Esc folds it, a double click on the header fills the screen
+  // moved by its header, sized by its corner, to the front by a click anywhere in it; Esc closes it (as the one dialog did; _ folds it), a double click on the header fills the screen
   function winFrame(w, head) {
     const d = w.d;
     d.addEventListener('pointerdown', () => raiseWin(w), true);
     d.addEventListener('focusin', () => raiseWin(w));
-    d.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); foldWin(w.name); } });
+    d.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); e.stopPropagation(); closeWin(w.name); } });
     if (!winFrame.esc) {
-      // focus loose on the page — after Esc folded one (its focus goes with it), after a click on a window's text or on the
-      // org chart — Esc still folds the front window. Heard on window, after the page's own Esc (a menu, the office drawer),
+      // focus loose on the page — after Esc closed one (its focus goes with it), after a click on a window's text or on the
+      // org chart — Esc still closes the front window. Heard on window, after the page's own Esc (a menu, the office drawer),
       // which marks it handled; never while a modal dialog is up or something that takes keys has focus
       winFrame.esc = true;
       addEventListener('keydown', (e) => {
@@ -3851,7 +3851,7 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
         if (tg !== document.body && tg !== document.documentElement && !dockBox.contains(tg)) return;
         if (document.querySelector('dialog[open]:not(.awin)')) return;
         const f = frontWin();
-        if (f) { e.preventDefault(); foldWin(f.name); }
+        if (f) { e.preventDefault(); closeWin(f.name); }
       });
     }
     const handle = (e) => !e.target.closest('button,input,textarea,select,a,label') && !narrowScreen();
