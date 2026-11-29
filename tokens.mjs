@@ -10,6 +10,8 @@ const counts = new Map()   // file → { day, offset, size, mtimeMs, byMsg: Map(
 // likewise: a long session has hundreds of subagent files, each stat'd on every build of the state.
 const QUIET_MS = 3600e3, RECHECK_MS = 5 * 60e3
 const notToday = new Map()   // file → when it was found not touched today
+const CHUNK = 8 * 1024 * 1024      // read this much at a time
+const MAX_LINE = 64 * 1024 * 1024  // a line longer than this is skipped (an image or a huge tool result, not usage)
 
 // a reply is written as one line per content block, each carrying the reply's usage so far: keep the last
 function addLine(c, l, day) {
@@ -26,7 +28,15 @@ function addLine(c, l, day) {
   })
 }
 
-async function fileToday(file) {
+// one read of a file at a time: two builds of the state reading the same file would both move its offset on
+const reading = new Map()   // file → promise
+function fileToday(file) {
+  let p = reading.get(file)
+  if (!p) { p = readToday(file).finally(() => reading.delete(file)); reading.set(file, p) }
+  return p
+}
+
+async function readToday(file) {
   const day = midnight(), now = Date.now()
   const kept = counts.get(file)
   if (kept && kept.day === day && now - kept.mtimeMs > QUIET_MS && now - kept.at < RECHECK_MS) return kept
@@ -41,16 +51,33 @@ async function fileToday(file) {
   if (!c || st.size < c.offset) c = { day, offset: 0, size: 0, mtimeMs: 0, byMsg: new Map() }
   // a new day: what was read already is all from before midnight, so it is not read again (tens of MB a file)
   else if (c.day !== day) c = { ...c, day, byMsg: new Map() }
+  // kept at once: a read cut short carries on from its offset next time (size and mtime are set only once it is done)
+  counts.set(file, c)
+  // read in chunks: a long session's transcript can pass V8's longest string (~512 MB) — read whole, toString threw,
+  // nothing was kept, and every build of the state read the whole file again (the server stalled, the page lost it)
   const fh = await fsp.open(file, 'r')
   try {
-    const n = st.size - c.offset
-    const buf = Buffer.alloc(n)
-    if (n) await fh.read(buf, 0, n, c.offset)
-    // the part after the last newline is still being written: read it next time
-    const end = buf.lastIndexOf(0x0a)
-    if (end >= 0) {
-      for (const l of buf.subarray(0, end).toString('utf8').split('\n')) if (l) addLine(c, l, day)
+    const buf = Buffer.alloc(CHUNK)
+    let carry = null
+    while (c.offset < st.size) {
+      const start = c.offset + (carry ? carry.length : 0)
+      const want = Math.min(CHUNK, st.size - start)
+      if (want <= 0) break
+      const { bytesRead } = await fh.read(buf, 0, want, start)
+      if (!bytesRead) break
+      const part = carry ? Buffer.concat([carry, buf.subarray(0, bytesRead)]) : buf.subarray(0, bytesRead)
+      // the part after the last newline is still being written (or continues in the next chunk)
+      const end = part.lastIndexOf(0x0a)
+      if (end < 0) {
+        carry = Buffer.from(part)
+        if (carry.length > MAX_LINE) { c.offset += carry.length; carry = null }   // a line too long to be a usage line
+        continue
+      }
+      for (const l of part.subarray(0, end).toString('utf8').split('\n')) if (l) addLine(c, l, day)
       c.offset += end + 1
+      carry = end + 1 < part.length ? Buffer.from(part.subarray(end + 1)) : null
+      // let other requests through between chunks of a large first read
+      if (st.size - c.offset > CHUNK) await new Promise((r) => setImmediate(r))
     }
   } finally { await fh.close() }
   c.size = st.size
