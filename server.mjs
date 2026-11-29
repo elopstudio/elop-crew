@@ -515,8 +515,24 @@ const subCache = new Map()   // file → { mtimeMs, size, offset, info }
 // a subagent's file untouched for longer than SUB_RECENT_MS: not looked at again for a minute (a session can have
 // hundreds, each stat'd on every build of the state)
 const subStale = new Map()   // file → when it was last found stale
-// tokens used today by a session and its subagents
-async function todayOf(sessionId) {
+// tokens used today by a session and its subagents. The state does not wait for it beyond a moment: the first count
+// after the server starts reads today's transcripts whole (hundreds of MB for a long session, every session in turn),
+// which held the first answers past the page's 20 s and it said the server was gone. Meanwhile the last count (none
+// yet: no number) goes out, and the count carries on to the next build of the state
+const todayKept = new Map()   // sessionId → { v: last count, p: the count under way }
+const TODAY_WAIT_MS = 200
+function todayOf(sessionId) {
+  let k = todayKept.get(sessionId)
+  if (!k) { k = { v: null, p: null }; todayKept.set(sessionId, k); if (todayKept.size > 500) todayKept.delete(todayKept.keys().next().value) }
+  // a count already under way, or the first one (a whole read): not waited for at all — the sessions are counted in turn
+  if (k.p) return Promise.resolve(k.v)
+  const first = !k.done
+  k.p = todayCount(sessionId).then((v) => { k.v = v; k.done = true }, () => {}).finally(() => { k.p = null })
+  if (first) return Promise.resolve(null)
+  let t
+  return Promise.race([k.p.then(() => k.v), new Promise((r) => { t = setTimeout(() => r(k.v), TODAY_WAIT_MS) })]).finally(() => clearTimeout(t))
+}
+async function todayCount(sessionId) {
   const file = await findTranscript(sessionId)
   if (!file) return null
   const dir = path.join(file.replace(/.jsonl$/, ''), 'subagents')
@@ -1181,6 +1197,35 @@ const clip2 = (v, n) => { const t = String(v ?? ''); return t.length > n ? t.sli
 // the conversation view. Not under /api/, so the phone app's relay never carries it: an image cannot be masked, so it
 // is shown on this PC only. Nothing is kept beyond a few recent ones in memory.
 const resultImages = new Map()   // transcript + tool id → [{ type, data }]
+// the lines of a file holding the given bytes, newest first, read from the end 8 MB at a time: read whole, a long
+// session's transcript held the server up for seconds, and one past ~512 MB could not be made a string at all
+async function* linesWith(file, needle) {
+  const CH = 8 * 1024 * 1024, LONGEST = 256 * 1024 * 1024
+  const fh = await fsp.open(file, 'r')
+  try {
+    let end = (await fh.stat()).size, tail = Buffer.alloc(0)   // tail: the start of a line cut by the last chunk read, not looked at yet
+    while (end > 0) {
+      const start = Math.max(0, end - CH)
+      const buf = Buffer.alloc(end - start)
+      await fh.read(buf, 0, buf.length, start)
+      const part = tail.length ? Buffer.concat([buf, tail]) : buf
+      // whole lines only: from the first newline on, unless this is the start of the file
+      const cut = start === 0 ? 0 : part.indexOf(0x0a) + 1
+      if (start > 0 && cut === 0) { if (part.length > LONGEST) return; tail = part; end = start; continue }   // all one line so far
+      const body = part.subarray(cut)
+      for (let at = body.lastIndexOf(needle); at >= 0;) {
+        const from = body.lastIndexOf(0x0a, at) + 1
+        let to = body.indexOf(0x0a, at)
+        if (to < 0) to = body.length
+        yield body.toString('utf8', from, to)
+        at = from > 0 ? body.lastIndexOf(needle, from - 1) : -1
+      }
+      tail = Buffer.from(part.subarray(0, cut))
+      end = start
+      await new Promise((r) => setImmediate(r))
+    }
+  } finally { await fh.close() }
+}
 async function resultImage(req, res, url) {
   const name = url.searchParams.get('session') || '', id = url.searchParams.get('tool') || '', i = Number(url.searchParams.get('i')) || 0
   if (!/^[\w-]{1,80}$/.test(id)) { res.writeHead(400).end(); return }
@@ -1191,11 +1236,9 @@ async function resultImage(req, res, url) {
   let list = resultImages.get(key)
   if (!list) {
     list = []
-    const needle = '"tool_use_id":"' + id + '"'
+    const needle = Buffer.from('"tool_use_id":"' + id + '"')
     // newest first: the result is usually near the end
-    const text = await fsp.readFile(file, 'utf8')
-    for (const l of text.split('\n').reverse()) {
-      if (!l.includes(needle)) continue
+    for await (const l of linesWith(file, needle)) {
       try {
         for (const c of JSON.parse(l).message?.content || []) {
           if (c?.type === 'tool_result' && c.tool_use_id === id && Array.isArray(c.content)) list = c.content.filter((x) => x?.type === 'image' && x.source?.type === 'base64').map((x) => x.source)

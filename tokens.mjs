@@ -12,6 +12,7 @@ const QUIET_MS = 3600e3, RECHECK_MS = 5 * 60e3
 const notToday = new Map()   // file → when it was found not touched today
 const CHUNK = 8 * 1024 * 1024      // read this much at a time
 const MAX_LINE = 64 * 1024 * 1024  // a line longer than this is skipped (an image or a huge tool result, not usage)
+const USAGE = Buffer.from('"usage"')
 
 // a reply is written as one line per content block, each carrying the reply's usage so far: keep the last
 function addLine(c, l, day) {
@@ -73,7 +74,16 @@ async function readToday(file) {
         if (carry.length > MAX_LINE) { c.offset += carry.length; carry = null }   // a line too long to be a usage line
         continue
       }
-      for (const l of part.subarray(0, end).toString('utf8').split('\n')) if (l) addLine(c, l, day)
+      // only the lines with a usage in them are made strings: the rest (file contents, tool results, pictures) is most
+      // of a transcript, and turning all of it into text took the server's time from everything else
+      const body = part.subarray(0, end)
+      for (let at = body.indexOf(USAGE); at >= 0;) {
+        const from = body.lastIndexOf(0x0a, at) + 1
+        let to = body.indexOf(0x0a, at)
+        if (to < 0) to = body.length
+        addLine(c, body.toString('utf8', from, to), day)
+        at = body.indexOf(USAGE, to)
+      }
       c.offset += end + 1
       carry = end + 1 < part.length ? Buffer.from(part.subarray(end + 1)) : null
       // let other requests through between chunks of a large first read
