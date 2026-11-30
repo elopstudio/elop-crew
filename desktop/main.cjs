@@ -32,7 +32,9 @@ const NAME = () => (TRY ? t('tryName') : 'ELOP Crew')
 // package.json keeps the Windows program file's name too (Agent Monitor.exe): the hooks and that autostart entry run it.
 const OLD_NAME = 'Agent Monitor'
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), OLD_NAME))
-if (process.platform === 'win32') app.setAppUserModelId('electron.app.' + OLD_NAME)
+// Run from source (electron.exe) it takes an id of its own: sharing the installed app's, Windows had filed a Start menu
+// "Electron" shortcut under it, and the installed app's taskbar button and notifications showed Electron's icon
+if (process.platform === 'win32') app.setAppUserModelId('electron.app.' + OLD_NAME + (app.isPackaged ? '' : '.dev'))
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json')
 // settings.json holds where the data folder is: lost to a reset, the app would start on an empty folder. A broken one is
 // set aside and its last good copy (.bak) read instead
