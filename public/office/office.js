@@ -11,6 +11,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { OutlinePass } from 'three/addons/postprocessing/OutlinePass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const CSS = `
 .office{display:grid;grid-template-columns:minmax(0,1fr) 300px;height:clamp(480px,calc(100vh - 214px),1400px);border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface-2)}
@@ -19,6 +20,8 @@ const CSS = `
 @media (max-width:900px){.office{grid-template-columns:minmax(0,1fr)}.office .oside{display:none}.office .ohud.oside-t{display:none}}
 .office.noside{grid-template-columns:minmax(0,1fr)}.office.noside .oside{display:none}
 .office .ohud.oside-t button{width:auto;padding:0 9px;display:inline-flex;align-items:center;gap:5px;font:700 12px var(--sans, inherit)}
+.office .ohud.opx-t button{width:auto;padding:0 10px;font:700 12px var(--sans, inherit)}
+.office .ohud.opx-t button[aria-pressed=true]{background:var(--accent);color:#fff}
 .office .ohud.oside-t svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8}
 .office .oside h4{margin:0 0 8px;font-size:11.5px;color:var(--faint);letter-spacing:.06em;font-weight:700}
 .office .ocard{border:1px solid var(--line);border-radius:12px;padding:12px;background:linear-gradient(180deg,var(--surface),var(--surface-2))}
@@ -147,7 +150,7 @@ export function createOffice(api) {
   const t = api.t;
   const el = document.createElement('div');
   el.className = 'office';
-  el.innerHTML = '<div class="ostage"><canvas></canvas><div class="oov"></div><div class="ohudwrap"><div class="ohud"><span class="oname"></span></div><div class="ohud"><button type="button" data-z="out">−</button><span class="ozv"></span><button type="button" data-z="in">+</button></div><div class="oslot"></div><div class="ohud oside-t"><button type="button"></button></div></div><div class="ohint"></div></div>'
+  el.innerHTML = '<div class="ostage"><canvas></canvas><div class="oov"></div><div class="ohudwrap"><div class="ohud"><span class="oname"></span></div><div class="ohud"><button type="button" data-z="out">−</button><span class="ozv"></span><button type="button" data-z="in">+</button></div><div class="ohud opx-t"><button type="button"></button></div><div class="oslot"></div><div class="ohud oside-t"><button type="button"></button></div></div><div class="ohint"></div></div>'
     + '<aside class="oside"><div class="osel"></div><div class="ofeedbox"><h4></h4><div class="ofeed"></div></div></aside>';
   const stage = el.querySelector('.ostage'), canvas = el.querySelector('canvas'), ov = el.querySelector('.oov'), slot = el.querySelector('.oslot');
   const side = el.querySelector('.oside'), selBox = el.querySelector('.osel'), feedBox = el.querySelector('.ofeed');
@@ -669,6 +672,31 @@ export function createOffice(api) {
     });
   }
   const FACES = Object.fromEntries(['working', 'blink', 'waiting', 'asking', 'resting'].map((k) => [k, faceTex(k)]));
+  // the dot view's faces: 13×7 squares on the glowing screen of the new icon (purple, orange, cyan), white pill eyes
+  function dotFace(kind) {
+    const c = document.createElement('canvas'); c.width = 13; c.height = 7; const g = c.getContext('2d');
+    const off = kind === 'resting';
+    for (let j = 0; j < 7; j++) for (let i = 0; i < 13; i++) {
+      const dp = Math.hypot(i - 1, j - 0.3), dr = Math.hypot(i - 11.6, j - 0.5), dc = Math.hypot((i - 6) * 0.55, j - 6.6);
+      g.fillStyle = off ? (dp < 2.5 ? '#2b2547' : '#1c1830') : dp < 1 ? '#7c55e6' : dp < 2.5 ? '#3a2a7e' : dr < 0.9 ? '#d9813f' : dr < 2.2 ? '#5e3448' : dc < 1 ? '#1fb6d4' : dc < 2.1 ? '#173f63' : '#221a48';
+      g.fillRect(i, j, 1, 1);
+    }
+    const px = (i, j, col = '#ffffff') => { g.fillStyle = col; g.fillRect(i, j, 1, 1); };
+    for (const e of [3, 8]) {
+      if (kind === 'working') { for (let j = 1; j <= 3; j++) { px(e, j); px(e + 1, j); } px(e + 1, 3, '#c9f5ff'); }
+      else if (kind === 'asking') { for (let j = 0; j <= 3; j++) { px(e, j); px(e + 1, j); } px(e + 1, 0, '#c9f5ff'); }
+      else if (kind === 'waiting') { px(e, 3); px(e + 1, 3); px(e - 1, 2, '#9aa3c4'); }
+      else if (kind === 'resting') { px(e, 3, '#5d6377'); px(e + 1, 3, '#5d6377'); }
+      else { px(e, 3); px(e + 1, 3); }   // blink
+    }
+    if (kind === 'asking') { px(6, 5); px(6, 6); px(5, 5); px(7, 5); }
+    else if (kind === 'resting' || kind === 'waiting') px(6, 5, kind === 'resting' ? '#5d6377' : '#ffffff');
+    else { px(5, 5); px(7, 5); px(6, 6); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t;
+  }
+  const DOT_FACES = Object.fromEntries(Object.keys(FACES).map((k) => [k, dotFace(k)]));
+  let PX = (() => { try { return localStorage.getItem('office.px') === '1'; } catch (e) { return false; } })();
+  const faceOf = (k) => (PX ? DOT_FACES : FACES)[k];
   const zTex = tex(64, 64, (g) => { g.font = `900 52px ${FONT}`; g.fillStyle = '#6c7486'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('z', 32, 34); });
   const alertTex = tex(64, 64, (g) => { g.fillStyle = '#e0a91e'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 4; g.stroke(); g.fillStyle = '#fff'; g.font = `900 40px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', 32, 35); });
   const screenDark = new THREE.MeshPhysicalMaterial({ color: '#1d2230', roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.1 });
@@ -687,7 +715,7 @@ export function createOffice(api) {
     const head = new THREE.Group(); head.position.y = 0.234; rig.add(head);
     mesh(head, rbox(0.75, 0.5, 0.56, 0.17), mb, 0, 0.25, 0);
     mesh(head, rbox(0.58, 0.33, 0.05, 0.11), screenDark, 0, 0.24, 0.265);
-    const faceMat = mine(new THREE.MeshBasicMaterial({ map: FACES.working, transparent: true, toneMapped: false }));
+    const faceMat = mine(new THREE.MeshBasicMaterial({ map: faceOf('working'), transparent: true, toneMapped: false }));
     const faceGeo = new THREE.PlaneGeometry(0.54, 0.2925); own.push(faceGeo);
     mesh(head, faceGeo, faceMat, 0, 0.24, 0.292, { cast: false, recv: false }).userData.noAO = 1;
     // the back: a panel with vents
@@ -742,7 +770,8 @@ export function createOffice(api) {
   ring.rotation.x = -Math.PI / 2; ring.userData.noAO = 1; ring.visible = false; scene.add(ring);
 
   /* ── camera: a fixed angle fit to the box; drag to move, Ctrl+wheel to zoom ── */
-  const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize();
+  // the dot view looks down at 30°, so a floor tile is twice as wide as it is high and its edges step two across, one down
+const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.clone(), CAM_DOT = new THREE.Vector3(1, 0.8165, 1).normalize();
   let VW = 1, VH = 1, zoom = 1; const pan = new THREE.Vector2(); let fit = { cx: 0, cy: 0, fw: 1, fh: 1 };
   const zv = el.querySelector('.ozv');
   function fitCamera() {
@@ -776,13 +805,102 @@ export function createOffice(api) {
 
   /* ── ambient occlusion; glass, sprites, faces and light on the floor take no part in it ── */
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-  composer.addPass(new RenderPass(scene, camera));
+  const base = new RenderPass(scene, camera); composer.addPass(base);
   const ao = new GTAOPass(scene, camera, 1, 1);
   ao.updateGtaoMaterial({ radius: 0.42, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: 16, distanceFallOff: 1 });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 16 });
   ao.blendIntensity = 0.85;
   { const base = ao._overrideVisibility.bind(ao); ao._overrideVisibility = function () { base(); this.scene.traverse((o) => { if ((o.userData.noAO || o.isSprite) && o.visible) { o.visible = false; this._visibilityCache.push(o); } }); }; }
   composer.addPass(ao);
+  /* ── the dot view: the same room drawn small and blown up square by square, in three flat tones, with a dark line
+     round each shape and a light one on its outer creases. The squares are fixed to the room (moving the view moves
+     them whole), and zooming in makes them bigger, as in a picture drawn by hand. ── */
+  const toonRamp = new THREE.DataTexture(new Uint8Array([120, 190, 255]), 3, 1, THREE.RedFormat);
+  toonRamp.minFilter = toonRamp.magFilter = THREE.NearestFilter; toonRamp.needsUpdate = true;
+  const toons = new WeakMap(), normalMat = new THREE.MeshNormalMaterial(), clearWas = new THREE.Color();
+  function toonOf(m) {
+    let o = toons.get(m); if (!o) { o = new THREE.MeshToonMaterial({ gradientMap: toonRamp }); toons.set(m, o); }
+    for (const k of ['map', 'alphaMap', 'emissiveMap', 'vertexColors', 'side', 'alphaTest']) if (o[k] !== m[k]) { o[k] = m[k]; o.needsUpdate = true; }
+    o.color.copy(m.color); o.emissive.copy(m.emissive); o.emissiveIntensity = m.emissiveIntensity;
+    o.transparent = m.transparent; o.opacity = m.opacity; o.depthWrite = m.depthWrite; o.visible = m.visible;
+    return o;
+  }
+  // squares per room unit at 100%
+  const DOT_TPU = 22;
+  class DotPass extends Pass {
+    constructor() {
+      super(); this.enabled = false; this.W = 1; this.H = 1;
+      const nf = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
+      this.rtC = new THREE.WebGLRenderTarget(1, 1, { ...nf, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
+      this.rtN = new THREE.WebGLRenderTarget(1, 1, nf);
+      this.quad = new FullScreenQuad(new THREE.ShaderMaterial({
+        uniforms: { tCol: { value: this.rtC.texture }, tDep: { value: this.rtC.depthTexture }, tNor: { value: this.rtN.texture }, res: { value: new THREE.Vector2(1, 1) }, off: { value: new THREE.Vector2() }, p: { value: 3 }, H: { value: 1 }, range: { value: 1 }, ink: { value: new THREE.Color('#2a2140') } },
+        vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
+        fragmentShader: `
+          uniform sampler2D tCol, tDep, tNor; uniform vec2 res, off; uniform float p, H, range; uniform vec3 ink;
+          vec2 cell;
+          float D(vec2 o){ return texture2D(tDep, (cell + o + .5) / res).r * range; }
+          vec3 N(vec2 o){ return normalize(texture2D(tNor, (cell + o + .5) / res).rgb * 2. - 1.); }
+          void main(){
+            vec2 q = floor(vec2(gl_FragCoord.x / p + off.x, (H - gl_FragCoord.y) / p + off.y));
+            cell = vec2(q.x, res.y - 1. - q.y);
+            vec3 col = texture2D(tCol, (cell + .5) / res).rgb;
+            float d = D(vec2(0.)); vec3 n = N(vec2(0.));
+            if (d < range * .9999) {
+              float dd = 0., ne = 0.;
+              vec2 o[4]; o[0] = vec2(1., 0.); o[1] = vec2(-1., 0.); o[2] = vec2(0., 1.); o[3] = vec2(0., -1.);
+              for (int i = 0; i < 4; i++) {
+                float dn = D(o[i]); dd += clamp(dn - d, 0., 2.);
+                vec3 nn = N(o[i]);
+                ne += step(-.02, dn - d) * step(.02, dot(n - nn, normalize(vec3(-.5, 1., .35)))) * (1. - dot(n, nn));
+              }
+              if (dd > .07 + .3 * (1. - abs(n.z))) col = mix(col * .2, ink, .5);
+              else if (ne > .12) col = col * 1.3 + .03;
+            }
+            gl_FragColor = vec4(col, 1.);
+          }`,
+        depthTest: false, depthWrite: false,
+      }));
+    }
+    setSize(w, h) { this.W = w; this.H = h; }
+    render(r, writeBuffer) {
+      const W = this.W, H = this.H, u = this.quad.material.uniforms, dpr = r.getPixelRatio();
+      const p = Math.max(2, Math.round(Math.max(2, VW * zoom / fit.fw / DOT_TPU) * dpr));
+      // the frustum widened to whole squares, its corner on the room's grid; the part of a square it starts in goes to the shader
+      const L = camera.left, R = camera.right, T = camera.top, Bm = camera.bottom, ts = (R - L) / W * p;
+      const lw = Math.ceil(W / p) + 1, lh = Math.ceil(H / p) + 1, l0 = Math.floor(L / ts) * ts, t0 = Math.ceil(T / ts) * ts;
+      if (this.rtC.width !== lw || this.rtC.height !== lh) { this.rtC.setSize(lw, lh); this.rtN.setSize(lw, lh); }
+      camera.left = l0; camera.right = l0 + lw * ts; camera.top = t0; camera.bottom = t0 - lh * ts; camera.updateProjectionMatrix();
+      u.res.value.set(lw, lh); u.off.value.set((L - l0) / ts, (t0 - T) / ts); u.p.value = p; u.H.value = H; u.range.value = camera.far - camera.near;
+      // the colour, in toon: no reflections to light it, so the sky light makes up for them
+      const swapped = [];
+      scene.traverse((o) => { if (o.isMesh && o.material?.isMeshStandardMaterial) { swapped.push(o, o.material); o.material = toonOf(o.material); } });
+      const hi = hemi.intensity; hemi.intensity = hi + scene.environmentIntensity * 1.2;
+      r.setRenderTarget(this.rtC); r.clear(); r.render(scene, camera);
+      hemi.intensity = hi;
+      for (let i = 0; i < swapped.length; i += 2) swapped[i].material = swapped[i + 1];
+      // the facing of each solid surface, for the light creases
+      const hidden = [];
+      scene.traverse((o) => { if (o.visible && (o.isSprite || o.isPoints || o.isLine || o.userData.noAO || (o.material && !Array.isArray(o.material) && o.material.transparent))) { o.visible = false; hidden.push(o); } });
+      const bg = scene.background, fog = scene.fog, auto = r.shadowMap.autoUpdate, ca = r.getClearAlpha(); r.getClearColor(clearWas);
+      scene.background = null; scene.fog = null; scene.overrideMaterial = normalMat; r.shadowMap.autoUpdate = false; r.setClearColor(0x8080ff, 1);
+      r.setRenderTarget(this.rtN); r.clear(); r.render(scene, camera);
+      scene.background = bg; scene.fog = fog; scene.overrideMaterial = null; r.shadowMap.autoUpdate = auto; r.setClearColor(clearWas, ca);
+      for (const o of hidden) o.visible = true;
+      camera.left = L; camera.right = R; camera.top = T; camera.bottom = Bm; camera.updateProjectionMatrix();
+      r.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(r);
+    }
+  }
+  const px = new DotPass();
+  const pxBtn = el.querySelector('.opx-t button');
+  function setPX(on) {
+    PX = on; px.enabled = on; base.enabled = !on; ao.enabled = !on;
+    sun.shadow.radius = on ? 1 : 5;
+    CAM_DIR.copy(on ? CAM_DOT : CAM_CLAY); fitCamera();
+    pxBtn.textContent = t('officeDot'); pxBtn.title = t('officeDotTip'); pxBtn.setAttribute('aria-pressed', String(on));
+    try { localStorage.setItem('office.px', on ? '1' : '0'); } catch (e) {}
+  }
+  pxBtn.addEventListener('click', () => setPX(!PX));
   // the outline round what the pointer is over, when a click there does something
   const outline = new OutlinePass(new THREE.Vector2(1, 1), scene, camera);
   outline.edgeStrength = 6; outline.edgeThickness = 1; outline.edgeGlow = 0;
@@ -790,13 +908,14 @@ export function createOffice(api) {
   // laid over the room rather than added to it, so the line stays blue on a light floor too
   { const m = outline.overlayMaterial; m.fragmentShader = m.fragmentShader.replace('gl_FragColor = finalColor;', 'float a = clamp(finalColor.a, 0.0, 0.75); gl_FragColor = finalColor.a > 0.0001 ? vec4(finalColor.rgb / finalColor.a * a, a) : vec4(0.0);');
     m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.needsUpdate = true; }
-  composer.addPass(outline); composer.addPass(new OutputPass());
+  composer.addPass(px); composer.addPass(outline); composer.addPass(new OutputPass());
   function resize() {
     const r = stage.getBoundingClientRect(); if (!r.width || !r.height) return;
     VW = r.width; VH = r.height;
     renderer.setSize(VW, VH, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(VW, VH); fitCamera();
   }
   new ResizeObserver(resize).observe(stage);
+  setPX(PX);
 
   /* ── pointer: drag to move the view, click a robot to open the agent ── */
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let hovered = null, drag = null, hot = null;
@@ -1321,7 +1440,7 @@ export function createOffice(api) {
   function pose(a, m, t, dt) {
     const r = a.r, T = t + a.phase, k = Math.min(1, dt * 10);
     let face = FACE[m]; if (face === 'working' && (T % 4.3) < 0.13) face = 'blink';
-    r.faceMat.map = FACES[face];
+    r.faceMat.map = faceOf(face);
     const toward = m === 'ask' || m === 'pack' ? angOf(TO_VIEWER) : m === 'doze' ? angOf([1, 0.5]) : a.angTo;
     let d = toward - a.ang; d = Math.atan2(Math.sin(d), Math.cos(d)); a.ang += d * Math.min(1, dt * (m === 'walking' || m === 'carry' ? 12 : 5));
     let y = 0, rz = 0, sy = 1, hx = 0, hy = 0, aL = 0, aR = 0, aLz = 0, aRz = 0;
@@ -1395,7 +1514,7 @@ export function createOffice(api) {
       const x = d.x - (a.leader && !room ? 0.45 : 0), y = d.y + 0.05 + i * 0.5;
       const R = m.r.root; R.position.set(x, 0, y); R.rotation.y = angOf([-0.6, i % 2 ? -0.4 : 0.4]); R.scale.setScalar(0.62 * Math.max(0.001, m.vis)); R.visible = m.vis > 0.02;
       const T = t + m.phase; m.r.rig.position.y = Math.abs(Math.sin(T * 6)) * 0.03; m.r.armL.rotation.x = -1 + Math.sin(T * 14) * 0.2; m.r.armR.rotation.x = -1 - Math.sin(T * 14) * 0.2;
-      m.r.faceMat.map = (T % 3.7) < 0.12 ? FACES.blink : FACES.working;
+      m.r.faceMat.map = faceOf((T % 3.7) < 0.12 ? 'blink' : 'working');
     });
     while (a.minis.length > n && a.minis.at(-1).vis < 0.02) a.minis.pop().r.dispose();
   }
