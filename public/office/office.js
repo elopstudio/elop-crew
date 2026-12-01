@@ -98,6 +98,16 @@ const TH = {
     desk: '#555b6b', deskLeg: '#424756', shelf: '#4c443a', sofa: '#4d5c95', cushion: '#62719f', counter: '#525867', machine: '#454a59', pot: '#a86a4c', leaf: '#4f9e69', leafD: '#3c8455',
     rugMeet: '#2f3a5c', rugLounge: '#45382f', rugLead: '#433d2c', rugLib: '#2f3d33', rugPantry: '#3e362b', rugMid: '#342f45', chair: '#4a4f5d', metal: '#2a2e38', glass: '#8fa6e6', },
 };
+// the dot view's own colours, as in its first sketch: lavender walls, white desks, a violet sofa, rugs in yellow, mint
+// and peach; by night the same hues, deeper, not the grey of the clay room's night
+const TH_DOT = {
+  light: { bg1: '#f6f4fb', bg2: '#d9d5e8', floor: '#d3c6ef', slab: '#a493e0', wallL: '#e6dcff', wallR: '#d4c7f7', cap: '#b4a4ea', base: '#7360c0', frame: '#9481d8',
+    desk: '#f1ecff', deskLeg: '#bcaeee', shelf: '#c8b9ef', sofa: '#8572e2', cushion: '#ad9ff2', counter: '#d6cdf0', machine: '#ddd4f6', pot: '#ec9675', leaf: '#6fd39b', leafD: '#3fae78',
+    rugMeet: '#c9d8ff', rugLounge: '#ffd98a', rugLead: '#ffbea2', rugLib: '#a3dfcf', rugPantry: '#fff0c4', rugMid: '#ffe0d3', chair: '#5b5196', metal: '#3d3566', glass: '#dcd4ff', },
+  dark: { bg1: '#1d2230', bg2: '#0c0e14', floor: '#5a4f86', slab: '#3a3060', wallL: '#4a4278', wallR: '#3f3870', cap: '#6a5ca8', base: '#2e2652', frame: '#6f60b0',
+    desk: '#7a70a8', deskLeg: '#5a5088', shelf: '#5d4f8c', sofa: '#5b4bb0', cushion: '#7a6cc8', counter: '#6c6398', machine: '#625a8e', pot: '#a8604c', leaf: '#3f9e6b', leafD: '#2d7d52',
+    rugMeet: '#3e4f8a', rugLounge: '#8a6a3a', rugLead: '#8a4f4a', rugLib: '#2f6a5e', rugPantry: '#7a6a4a', rugMid: '#5a4878', chair: '#3a3070', metal: '#252040', glass: '#9a8ef0', },
+};
 // the office follows the local time, not the page's theme: dawn, morning, noon, afternoon, the sunset, evening, night
 // h: the hour; n: how far the room's colours are towards night; sky: top, horizon; sun: strength, colour, path (−1 morning … 1 evening)
 const DAY = [
@@ -188,7 +198,8 @@ export function createOffice(api) {
   let day = dayAt(hourNow()), theme = day.n > 0.5 ? 'dark' : 'light';
   let wxNow = null, wx = WX[wxKind(null)], wxAt = 0, wxShown = null;
   async function wxFetch() { wxAt = Date.now(); try { wxNow = await (await fetch('/api/weather')).json(); } catch (e) { wxNow = null; } wx = WX[wxKind(wxNow)]; applyTheme(); clockSec = -1; }
-  const C = (k) => (day.n <= 0 ? TH.light[k] : day.n >= 1 ? TH.dark[k] : mixC(TH.light[k], TH.dark[k], day.n));
+  let PX = (() => { try { return localStorage.getItem('office.px') === '1'; } catch (e) { return false; } })();   // the dot view
+  const C = (k) => { const T = PX ? TH_DOT : TH; return day.n <= 0 ? T.light[k] : day.n >= 1 ? T.dark[k] : mixC(T.light[k], T.dark[k], day.n); };
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -321,7 +332,7 @@ export function createOffice(api) {
     g.position.set((x1 + x2) / 2, (z1 + z2) / 2, 0.04); W.add(g);
   }
   const bgGrey = () => mixC(wx.fog ? '#e4e7ec' : wx.snow ? '#a9b4c4' : '#aeb5bf', '#191c23', day.n);
-  function bgDraw(g, w, h) { const r = g.createRadialGradient(w / 2, h * 0.45, 0, w / 2, h * 0.45, w * 0.75), k = Math.min(0.85, wx.grey * 0.9); r.addColorStop(0, mixC(day.bg[0], bgGrey(), k)); r.addColorStop(1, mixC(day.bg[1], bgGrey(), k)); g.fillStyle = r; g.fillRect(0, 0, w, h); }
+  function bgDraw(g, w, h) { const r = g.createRadialGradient(w / 2, h * 0.45, 0, w / 2, h * 0.45, w * 0.75), k = Math.min(0.85, wx.grey * 0.9); const bg = PX ? [mixC(day.bg[0], '#e8e0fb', 1 - day.n), mixC(day.bg[1], '#c9bdee', 1 - day.n)] : day.bg; r.addColorStop(0, mixC(bg[0], bgGrey(), k)); r.addColorStop(1, mixC(bg[1], bgGrey(), k)); g.fillStyle = r; g.fillRect(0, 0, w, h); }
   const bgTex = tex(512, 512, bgDraw);
   scene.background = bgTex;
 
@@ -388,7 +399,7 @@ export function createOffice(api) {
   }
 
   /* ── the room, built again when the desk rows change ── */
-  let world = null, deskScreens = [], ghostDesk = null, trash = [];
+  let world = null, deskScreens = [], ghostDesk = null, trash = [], lampSpots = [];
   const statics = [];   // labels pinned to the room: {el, at, anchor, prio}
   function staticChip(cls, at, anchor, prio, fn, text) {
     const e = document.createElement(fn ? 'button' : 'div'); if (fn) { e.type = 'button'; e.addEventListener('click', fn); }
@@ -402,7 +413,7 @@ export function createOffice(api) {
     for (let i = themed.length - 1; i >= 0; i--) if (trash.includes(themed[i][0])) themed.splice(i, 1);
     for (const x of trash) x.dispose(); trash = [];
     for (const s of statics) s.el.remove(); statics.length = 0; plateOf.clear();
-    deskScreens = []; ghostDesk = null; chairsOf = []; wxPlanes = []; skyMats = [];
+    deskScreens = []; ghostDesk = null; chairsOf = []; wxPlanes = []; skyMats = []; lampSpots = [];
     const W = world = new THREE.Group(); scene.add(W);
     sunAt(); shadowFit();
     return W;
@@ -433,6 +444,7 @@ export function createOffice(api) {
       const tx = keep(tex(Math.round(w * 90), Math.round(d * 90), (g, cw, ch) => { g.fillStyle = '#ececec'; g.fillRect(0, 0, cw, ch); g.strokeStyle = '#fff'; g.lineWidth = 3; g.setLineDash([2, 9]); g.lineCap = 'round'; rr(g, 16, 16, cw - 32, ch - 32, 14); g.stroke(); }));
       const m = keep(new THREE.MeshPhysicalMaterial({ map: tx, roughness: 0.95, sheen: 0.6, sheenRoughness: 0.8 })); m.color.set(C(key)); themed.push([m, key]);
       pbox(W, x, y, 0, w, d, 0.035, m, 0.017, { cast: false });
+      lampSpots.push([x + w / 2, y + d / 2]);
     };
     rug(12.95, S(8.95), 4.75, 3.75, 'rugMeet'); rug(0.4, S(10.9), 4.4, 1.95, 'rugLounge'); rug(15.95, 0.35, 1.8, 4.5, 'rugLead'); rug(0.3, 0.35, 2.3, 5.9, 'rugLib'); rug(0.3, S(7.7), 3.6, 2.9, 'rugPantry'); rug(6.4, S(8.0), 5.2, 3.6, 'rugMid');
     // walls with window holes: the back wall (y=0) and the side wall (x=0)
@@ -695,7 +707,6 @@ export function createOffice(api) {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t;
   }
   const DOT_FACES = Object.fromEntries(Object.keys(FACES).map((k) => [k, dotFace(k)]));
-  let PX = (() => { try { return localStorage.getItem('office.px') === '1'; } catch (e) { return false; } })();
   const faceOf = (k) => (PX ? DOT_FACES : FACES)[k];
   const zTex = tex(64, 64, (g) => { g.font = `900 52px ${FONT}`; g.fillStyle = '#6c7486'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('z', 32, 34); });
   const alertTex = tex(64, 64, (g) => { g.fillStyle = '#e0a91e'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 4; g.stroke(); g.fillStyle = '#fff'; g.font = `900 40px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', 32, 35); });
@@ -820,6 +831,9 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
   // toon takes no light from the room's reflections, which keep the clay room soft and grey at night: a plain white
   // light of the same strength stands in for them, only while the dot view draws
   const dotAmb = new THREE.AmbientLight('#ffffff', 0); scene.add(dotAmb);
+  // and its evening: a warm pool of lamplight over each corner of the room (its rugs), only in the dot view
+  const dotLamps = Array.from({ length: 6 }, () => { const l = new THREE.PointLight('#ffb466', 0, 5, 1); l.visible = false; scene.add(l); return l; });
+  const AMB_DAY = new THREE.Color('#e4dcff'), AMB_NIGHT = new THREE.Color('#a99ce0'), sunWas = new THREE.Color(), WARM = new THREE.Color('#ffe2b8');
   const toons = new WeakMap(), normalMat = new THREE.MeshNormalMaterial(), clearWas = new THREE.Color();
   function toonOf(m) {
     let o = toons.get(m); if (!o) { o = new THREE.MeshToonMaterial({ gradientMap: toonRamp }); toons.set(m, o); }
@@ -829,7 +843,7 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
     return o;
   }
   // squares per room unit at 100%
-  const DOT_TPU = 22;
+  const DOT_TPU = 22, DOT_SAT = 1.25, DOT_TINT = 0.7, DOT_CON = 1.1, DOT_NIGHT = 1.2;   // the grade: more colour, more contrast, the dark tones towards violet; the stand-in light at night
   class DotPass extends Pass {
     constructor() {
       super(); this.enabled = false; this.W = 1; this.H = 1;
@@ -837,10 +851,10 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
       this.rtC = new THREE.WebGLRenderTarget(1, 1, { ...nf, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
       this.rtN = new THREE.WebGLRenderTarget(1, 1, nf);
       this.quad = new FullScreenQuad(new THREE.ShaderMaterial({
-        uniforms: { tCol: { value: this.rtC.texture }, tDep: { value: this.rtC.depthTexture }, tNor: { value: this.rtN.texture }, res: { value: new THREE.Vector2(1, 1) }, off: { value: new THREE.Vector2() }, p: { value: 3 }, H: { value: 1 }, range: { value: 1 }, ink: { value: new THREE.Color('#2a2140') } },
+        uniforms: { tCol: { value: this.rtC.texture }, tDep: { value: this.rtC.depthTexture }, tNor: { value: this.rtN.texture }, res: { value: new THREE.Vector2(1, 1) }, off: { value: new THREE.Vector2() }, p: { value: 3 }, H: { value: 1 }, range: { value: 1 }, sat: { value: 1 }, glow: { value: 0 }, tint: { value: 0 }, con: { value: 1 }, ink: { value: new THREE.Color('#2a2140') } },
         vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
         fragmentShader: `
-          uniform sampler2D tCol, tDep, tNor; uniform vec2 res, off; uniform float p, H, range; uniform vec3 ink;
+          uniform sampler2D tCol, tDep, tNor; uniform vec2 res, off; uniform float p, H, range, sat, tint, con, glow; uniform vec3 ink;
           vec2 cell;
           float D(vec2 o){ return texture2D(tDep, (cell + o + .5) / res).r * range; }
           vec3 N(vec2 o){ return normalize(texture2D(tNor, (cell + o + .5) / res).rgb * 2. - 1.); }
@@ -848,6 +862,11 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
             vec2 q = floor(vec2(gl_FragCoord.x / p + off.x, (H - gl_FragCoord.y) / p + off.y));
             cell = vec2(q.x, res.y - 1. - q.y);
             vec3 col = texture2D(tCol, (cell + .5) / res).rgb;
+            vec3 gl = vec3(0.);
+            for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) {
+              vec2 o = vec2(float(i), float(j)); float w = max(0., 1. - length(o) / 3.6);
+              vec3 c = texture2D(tCol, (cell + o + .5) / res).rgb; gl += max(c - .9, 0.) * w;
+            }
             float d = D(vec2(0.)); vec3 n = N(vec2(0.));
             if (d < range * .9999) {
               float dd = 0., ne = 0.;
@@ -860,6 +879,11 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
               if (dd > .07 + .3 * (1. - abs(n.z))) col = mix(col * .2, ink, .5);
               else if (ne > .12) col = col * 1.3 + .03;
             }
+            col += gl * glow / 9.;
+            float lu = dot(col, vec3(.2126, .7152, .0722));
+            col = max(vec3(0.), mix(vec3(lu), col, sat));
+            col *= mix(vec3(1.), vec3(.74, .66, 1.), (1. - smoothstep(.04, .7, lu)) * tint);
+            col = pow(col, vec3(con));
             gl_FragColor = vec4(col, 1.);
           }`,
         depthTest: false, depthWrite: false,
@@ -874,13 +898,22 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
       const lw = Math.ceil(W / p) + 1, lh = Math.ceil(H / p) + 1, l0 = Math.floor(L / ts) * ts, t0 = Math.ceil(T / ts) * ts;
       if (this.rtC.width !== lw || this.rtC.height !== lh) { this.rtC.setSize(lw, lh); this.rtN.setSize(lw, lh); }
       camera.left = l0; camera.right = l0 + lw * ts; camera.top = t0; camera.bottom = t0 - lh * ts; camera.updateProjectionMatrix();
-      u.res.value.set(lw, lh); u.off.value.set((L - l0) / ts, (t0 - T) / ts); u.p.value = p; u.H.value = H; u.range.value = camera.far - camera.near;
+      u.res.value.set(lw, lh); u.off.value.set((L - l0) / ts, (t0 - T) / ts); u.p.value = p; u.H.value = H; u.range.value = camera.far - camera.near; u.sat.value = DOT_SAT - 0.2 * day.n; u.glow.value = 0.5 + 1.5 * day.n; u.tint.value = DOT_TINT * (1 - 0.6 * day.n); u.con.value = DOT_CON;
       // the colour, in toon
       const swapped = [];
-      scene.traverse((o) => { if (o.isMesh && o.material?.isMeshStandardMaterial) { swapped.push(o, o.material); o.material = toonOf(o.material); } });
-      dotAmb.intensity = scene.environmentIntensity * (2 + 7 * day.n);   // more at night, when the reflections are most of the light
+      scene.traverse((o) => { if (!o.isMesh) return; const m = o.material; if (Array.isArray(m) ? m.some((x) => x.isMeshStandardMaterial) : m?.isMeshStandardMaterial) { swapped.push(o, m); o.material = Array.isArray(m) ? m.map((x) => (x.isMeshStandardMaterial ? toonOf(x) : x)) : toonOf(m); } });
+      dotAmb.intensity = scene.environmentIntensity * (1.3 + DOT_NIGHT * day.n);   // more at night, when the reflections are most of the light
+      dotAmb.color.copy(AMB_DAY).lerp(AMB_NIGHT, day.n);
+      renderer.toneMappingExposure = 1 - 0.2 * (1 - day.n);   // by day a little under, so the pale colours keep their hue
+      const sunI = sun.intensity; sunWas.copy(sun.color); sun.intensity = sunI * 1.15; const hemiI = hemi.intensity; hemi.intensity = hemiI * 0.55;   // less fill, so the shade under things reads
+      sun.color.lerp(WARM, 0.35 * (1 - day.n));
+      const beams = []; scene.traverse((o) => { const m = o.material; if (m?.userData?.beam && o.visible) { beams.push(m, m.opacity); m.opacity = Math.min(1, m.opacity * 2.4); } });
+      const lampOn = MODE === 'room' ? day.lights : 0;
+      dotLamps.forEach((l, i) => { const at = lampSpots[i]; l.visible = true; l.intensity = at ? lampOn * 4.5 : 0; if (at) l.position.set(at[0], 2.6, at[1]); });
       r.setRenderTarget(this.rtC); r.clear(); r.render(scene, camera);
-      dotAmb.intensity = 0;
+      dotAmb.intensity = 0; sun.intensity = sunI; hemi.intensity = hemiI; sun.color.copy(sunWas);
+      for (let i = 0; i < beams.length; i += 2) beams[i].opacity = beams[i + 1];
+      for (const l of dotLamps) l.visible = false;
       for (let i = 0; i < swapped.length; i += 2) swapped[i].material = swapped[i + 1];
       // the facing of each solid surface, for the light creases
       const hidden = [];
@@ -896,12 +929,13 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
   }
   const px = new DotPass();
   const pxBtn = el.querySelector('.opx-t button');
-  function setPX(on) {
+  function setPX(on, first) {
     PX = on; px.enabled = on; base.enabled = !on; ao.enabled = !on;
-    sun.shadow.radius = on ? 1 : 5;
+    sun.shadow.radius = on ? 1 : 5; renderer.toneMappingExposure = 1;
     CAM_DIR.copy(on ? CAM_DOT : CAM_CLAY); fitCamera();
     pxBtn.textContent = t('officeDot'); pxBtn.title = t('officeDotTip'); pxBtn.setAttribute('aria-pressed', String(on));
     try { localStorage.setItem('office.px', on ? '1' : '0'); } catch (e) {}
+    if (!first) applyTheme();   // the dot view's own colours, or the clay room's
   }
   pxBtn.addEventListener('click', () => setPX(!PX));
   // the outline round what the pointer is over, when a click there does something
@@ -918,7 +952,7 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
     renderer.setSize(VW, VH, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(VW, VH); fitCamera();
   }
   new ResizeObserver(resize).observe(stage);
-  setPX(PX);
+  setPX(PX, true);
 
   /* ── pointer: drag to move the view, click a robot to open the agent ── */
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let hovered = null, drag = null, hot = null;
