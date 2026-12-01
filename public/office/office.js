@@ -815,8 +815,11 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
   /* ── the dot view: the same room drawn small and blown up square by square, in three flat tones, with a dark line
      round each shape and a light one on its outer creases. The squares are fixed to the room (moving the view moves
      them whole), and zooming in makes them bigger, as in a picture drawn by hand. ── */
-  const toonRamp = new THREE.DataTexture(new Uint8Array([120, 190, 255]), 3, 1, THREE.RedFormat);
+  const toonRamp = new THREE.DataTexture(new Uint8Array([150, 205, 255]), 3, 1, THREE.RedFormat);
   toonRamp.minFilter = toonRamp.magFilter = THREE.NearestFilter; toonRamp.needsUpdate = true;
+  // toon takes no light from the room's reflections, which keep the clay room soft and grey at night: a plain white
+  // light of the same strength stands in for them, only while the dot view draws
+  const dotAmb = new THREE.AmbientLight('#ffffff', 0); scene.add(dotAmb);
   const toons = new WeakMap(), normalMat = new THREE.MeshNormalMaterial(), clearWas = new THREE.Color();
   function toonOf(m) {
     let o = toons.get(m); if (!o) { o = new THREE.MeshToonMaterial({ gradientMap: toonRamp }); toons.set(m, o); }
@@ -872,12 +875,12 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
       if (this.rtC.width !== lw || this.rtC.height !== lh) { this.rtC.setSize(lw, lh); this.rtN.setSize(lw, lh); }
       camera.left = l0; camera.right = l0 + lw * ts; camera.top = t0; camera.bottom = t0 - lh * ts; camera.updateProjectionMatrix();
       u.res.value.set(lw, lh); u.off.value.set((L - l0) / ts, (t0 - T) / ts); u.p.value = p; u.H.value = H; u.range.value = camera.far - camera.near;
-      // the colour, in toon: no reflections to light it, so the sky light makes up for them
+      // the colour, in toon
       const swapped = [];
       scene.traverse((o) => { if (o.isMesh && o.material?.isMeshStandardMaterial) { swapped.push(o, o.material); o.material = toonOf(o.material); } });
-      const hi = hemi.intensity; hemi.intensity = hi + scene.environmentIntensity * 1.2;
+      dotAmb.intensity = scene.environmentIntensity * (2 + 7 * day.n);   // more at night, when the reflections are most of the light
       r.setRenderTarget(this.rtC); r.clear(); r.render(scene, camera);
-      hemi.intensity = hi;
+      dotAmb.intensity = 0;
       for (let i = 0; i < swapped.length; i += 2) swapped[i].material = swapped[i + 1];
       // the facing of each solid surface, for the light creases
       const hidden = [];
