@@ -24,6 +24,18 @@ async function getJson(port, what, ms = 1500, method = 'GET') {
   try { const r = await fetch('http://127.0.0.1:' + port + '/json/' + what, { method, signal: c.signal }); return r.ok ? await r.json() : null } catch { return null } finally { clearTimeout(timer) }
 }
 const LOCAL_WS = /^ws:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//
+// a browser closed over its DevTools connection (Browser.close), for one the monitor did not start itself
+async function closeByPort(port) {
+  const v = await getJson(port, 'version', 1000)
+  const url = v?.webSocketDebuggerUrl
+  if (!url || !LOCAL_WS.test(url)) return
+  try {
+    const ws = new WebSocket(url)
+    ws.addEventListener('open', () => { ws.send(JSON.stringify({ id: 1, method: 'Browser.close' })) })
+    ws.addEventListener('error', () => {})
+    setTimeout(() => { try { ws.close() } catch {} }, 3000)
+  } catch {}
+}
 const FRAME_MS = 100   // the live picture: ten frames a second at most
 // an address the panel may send a page to: the web, or a blank page
 function webUrl(u) {
@@ -65,6 +77,7 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
 
   // for the panel: each agent with its browsers and their pages; the shared browser apart
   async function list() {
+    await checkShared()
     const found = await processes.browsers(await roots())
     const next = new Set()
     const sessions = []
@@ -269,8 +282,22 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
 
   /* ── The shared browser ── */
 
-  const sharedAlive = () => !!shared && shared.proc.exitCode === null && !shared.proc.killed
+  // known by its process while that runs; by its port once it is gone — on Windows the process started can hand the browser
+  // to another and end (a Chrome update), and after the monitor starts again it is not the monitor's child at all. Then
+  // the browser kept running unseen: the panel showed none and the agents were told of one it could not show
+  const sharedAlive = () => !!shared && (shared.adopted || (shared.proc.exitCode === null && !shared.proc.killed))
+  const sharedProfile = () => path.join(dataDir, '.runtime', 'shared-browser')
+  async function checkShared() {
+    if (shared?.adopted && !(await getJson(shared.port, 'version', 800))) { allowed.delete(shared.port); shared = null }
+    if (sharedAlive()) return
+    // ours if a browser runs on our profile folder, on one of our ports
+    const port = (await processes.browserOn(sharedProfile()))?.port || 0
+    if (!SHARED_PORTS.includes(port) || !(await getJson(port, 'version', 800))) return
+    shared = { proc: null, port, startedAt: Date.now(), adopted: true }
+    allowed.add(port)
+  }
   async function startShared() {
+    await checkShared()
     if (sharedAlive()) return { port: shared.port }
     const exe = browserExe()
     if (!exe) return null
@@ -278,12 +305,14 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
     let port = 0
     for (const p of SHARED_PORTS) if (!(await getJson(p, 'version', 500))) { port = p; break }
     if (!port) return null
-    const profile = path.join(dataDir, '.runtime', 'shared-browser')
+    const profile = sharedProfile()
     fs.mkdirSync(profile, { recursive: true })
     const proc = spawn(exe, ['--headless=new', '--remote-debugging-port=' + port, '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile,
       '--no-first-run', '--no-default-browser-check', '--window-size=1280,900', 'about:blank'], { stdio: 'ignore', windowsHide: true })
     proc.on('error', () => {})
     shared = { proc, port, startedAt: Date.now() }
+    // ended: from now on known by its port (still there if it was handed on; checkShared lets it go if not)
+    proc.on('exit', () => { if (shared?.proc === proc) shared.adopted = true })
     // ready when it answers
     for (let i = 0; i < 40 && !(await getJson(port, 'version', 500)); i++) await new Promise((r) => setTimeout(r, 250))
     allowed.add(port)
@@ -291,9 +320,11 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
   }
   function stopShared() {
     if (!shared) return
-    const { proc, port } = shared
+    const { proc, port, adopted } = shared
     shared = null
     allowed.delete(port)
+    // not our child (any more): asked to close over its DevTools connection
+    if (adopted) { closeByPort(port); return }
     if (WIN) { try { execFileSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' }) } catch {} }
     else { try { proc.kill('SIGTERM') } catch {} }
   }

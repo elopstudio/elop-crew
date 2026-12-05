@@ -173,5 +173,17 @@ export function createProcesses({ mask, clip }) {
     refresh()
     return 200
   }
-  return { summary, list, kill, browsers }
+  // the browser running on a profile folder (the shared browser's), wherever it came from: its pid and DevTools port
+  async function browserOn(dir) {
+    const s = await fresh(10000)
+    if (!s) return null
+    const want = path.resolve(dir).toLowerCase()
+    for (const c of s.list) {
+      if (!BROWSER.test(c.name) || /--type=/.test(c.cmd)) continue
+      const d = argOf(c.cmd, 'user-data-dir')
+      if (d && path.resolve(d).toLowerCase() === want) return { pid: c.pid, port: Number(argOf(c.cmd, 'remote-debugging-port')) || 0 }
+    }
+    return null
+  }
+  return { summary, list, kill, browsers, browserOn }
 }
