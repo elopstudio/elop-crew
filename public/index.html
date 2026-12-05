@@ -1785,7 +1785,7 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
         const src = {
           onerror: null,
           addEventListener(type, fn) { (on[type] ||= []).push(fn); },
-          emit(type, data) { if (type === 'gone') return src.fail(); for (const fn of on[type] || []) fn({ data }); },
+          emit(type, data) { if (type === '_refused') return src.fail(); for (const fn of on[type] || []) fn({ data }); },
           fail() { src.onerror?.(); },
           close() { if (subs.delete(k) && id) post({ k, close: true }); },
         };
@@ -5232,6 +5232,15 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
       const view = el('div', 'bv');
       const bar = el('div', 'bu');
       const img = el('div', 'bi');
+      // the picture is asked for at the panel's size: made a good deal bigger (dragged, full size), asked again at the new
+      // one, so it is not a small picture stretched; smaller, the bigger one simply shrinks
+      new ResizeObserver(() => {
+        clearTimeout(bState.sizeT);
+        bState.sizeT = setTimeout(() => {
+          const w = img.clientWidth * (devicePixelRatio || 1), h = img.clientHeight * (devicePixelRatio || 1);
+          if (bState.src && bState.pick && bState.pickPg && bState.size && (w > bState.size.w * 1.25 || h > bState.size.h * 1.25)) pickPage(bState.pick.port, bState.pick.id, bState.pickPg, true);
+        }, 400);
+      }).observe(img);
       view.append(bar, img);
       browserDriving(view, bar, img);
       body.append(listBox, view);
@@ -5468,7 +5477,10 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
       let im = box.querySelector('img');
       if (!im) { im = document.createElement('img'); im.alt = t('bShot'); box.replaceChildren(im); }
       let bytes;
-      try { const s = atob(data); bytes = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i); } catch (e) { return; }
+      try {
+        if (Uint8Array.fromBase64) bytes = Uint8Array.fromBase64(data);
+        else { const s = atob(data); bytes = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i); }
+      } catch (e) { return; }
       drop();
       im.src = bState.frameUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
     }
@@ -5484,13 +5496,17 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
       showFrame(undefined, { url: pg.url, title: pg.title, live: false });
       $('bpanel').querySelector('.bi').replaceChildren(el('div', 'bempty', t('liveConnecting')));
     }
-    const src = new EventSource('/browser/stream?token=' + encodeURIComponent(token) + '&port=' + port + '&id=' + encodeURIComponent(id));
+    // on the shared connection (see mux), as big as the panel shows it in device pixels
+    const box = $('bpanel')?.querySelector('.bi'), dpr = devicePixelRatio || 1;
+    bState.size = { w: Math.round((box?.clientWidth || 1280) * dpr), h: Math.round((box?.clientHeight || 1280) * dpr) };
+    const src = mux.open({ kind: 'browser', port, id, ...bState.size });
     bState.src = src;
     let url = pg.url;
     src.addEventListener('frame', (e) => { try { const f = JSON.parse(e.data); if (f.w && f.h) bState.dim = { w: f.w, h: f.h }; showFrame(f.d, { url, live: true }); } catch (err) {} });
     src.addEventListener('info', (e) => { try { const f = JSON.parse(e.data); if (f.url) url = f.url; showFrame(undefined, { url, title: f.title, live: true }); } catch (err) {} });
     src.addEventListener('gone', () => { stopBrowserStream(); bState.pick = null; showFrame(null, { url: t('bGone'), live: false }); });
-    src.onerror = () => { if (src.readyState === 2 && bState.src === src) { bState.src = null; } };
+    // the connection dropped: the picture comes again by itself once it is back (the mux asks for it again)
+    src.onerror = () => { const p = $('bpanel'); p?.querySelector('.bu .dot')?.classList.remove('live'); };
     loadBrowsersMark();
   }
   function loadBrowsersMark() { const p = $('bpanel'); if (!p) return; for (const b of p.querySelectorAll('.bt')) b.classList.remove('on'); }
@@ -6694,7 +6710,7 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
   }
   function assistConnect() {
     if (assist.es) return;
-    const es = new EventSource('/api/agent-stream?id=assistant&token=' + encodeURIComponent(token));
+    const es = mux.open({ kind: 'agent', id: 'assistant' });
     assist.es = es;
     es.addEventListener('init', (m) => {
       const d = JSON.parse(m.data);

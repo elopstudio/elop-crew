@@ -36,7 +36,9 @@ async function closeByPort(port) {
     setTimeout(() => { try { ws.close() } catch {} }, 3000)
   } catch {}
 }
-const FRAME_MS = 100   // the live picture: ten frames a second at most
+const FRAME_MS = 100   // the live picture: ten frames a second at most while it is only watched
+const FRAME_MS_DRIVEN = 40   // and up to 25 while the person drives it (moves, clicks, keys in the last few seconds)
+const DRIVEN_MS = 3000
 // an address the panel may send a page to: the web, or a blank page
 function webUrl(u) {
   const s = String(u || '').trim().slice(0, 4000)
@@ -63,6 +65,7 @@ function browserExe() {
 export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
   const allowed = new Set()   // ports the panel may reach: the agents' browsers seen in the last listing, and the shared one
   let shared = null           // { proc, port, startedAt }
+  const driven = new Map()    // 'port:id' → when the person last drove that page from the panel (its picture comes faster then)
 
   // a browser's DevTools port: on its command line, or (when it picked one itself, port 0) in its profile folder
   function portOf(b) {
@@ -100,21 +103,25 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
 
   /* ── A live picture of one page (Server-Sent Events, one JPEG per change) ── */
 
-  async function stream(req, res, port, id) {
+  async function stream(req, res, port, id, size = {}) {
     port = Number(port)
+    // as big as the panel shows it (its width and height in device pixels), not always 1280: less to encode, send and draw
+    const clamp = (v, d) => Math.max(320, Math.min(1920, Math.round(Number(v)) || d))
+    const maxWidth = clamp(size.w, 1280), maxHeight = clamp(size.h, 1280)
     if (!allowed.has(port)) await list()
     if (!allowed.has(port)) { res.writeHead(404).end(); return }
     const target = ((await getJson(port, 'list')) || []).find((t) => String(t.id) === String(id) && t.type === 'page')
     if (!target?.webSocketDebuggerUrl || !LOCAL_WS.test(target.webSocketDebuggerUrl)) { res.writeHead(404).end(); return }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })
     const send = (event, data) => { try { res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n') } catch {} }
-    let ws, seq = 0, closed = false, lastAck = 0
+    let ws, seq = 0, closed = false, lastAck = 0, lastSent = 0, held = null, heldTimer = 0
     const call = (method, params = {}) => { try { ws.send(JSON.stringify({ id: ++seq, method, params })); return seq } catch { return 0 } }
     const shotId = new Set()
     const end = () => {
       if (closed) return
       closed = true
       clearInterval(ping)
+      clearTimeout(heldTimer)
       try { call('Page.stopScreencast') } catch {}
       try { ws?.close() } catch {}
       try { res.end() } catch {}
@@ -126,7 +133,7 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
       call('Page.enable')
       // the page as it is now, then each change; at most about 1280 wide, plenty for a side panel
       shotId.add(call('Page.captureScreenshot', { format: 'jpeg', quality: 60 }))
-      call('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 })
+      call('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth, maxHeight, everyNthFrame: 1 })
       send('info', { url: mask(clip(target.url || '', 300)), title: mask(clip(target.title || '', 120)) })
     }
     ws.onmessage = (ev) => {
@@ -134,10 +141,13 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
       try { m = JSON.parse(String(ev.data)) } catch { return }
       if (m.method === 'Page.screencastFrame') {
         const md = m.params.metadata || {}
-        send('frame', { d: m.params.data, w: md.deviceWidth || 0, h: md.deviceHeight || 0 })
-        // Chrome sends the next frame only once this one is acknowledged: acknowledged at most ten times a second, a
-        // page that keeps moving (an animation, a video, a dev server reloading) does not flood the panel with pictures
-        const wait = Math.max(0, lastAck + FRAME_MS - Date.now())
+        // a page that keeps moving (an animation, a video, a dev server reloading) would flood the panel: at most one
+        // picture per gap goes out, the newest — one coming meanwhile replaces the one waiting, so the last is always shown.
+        // (Holding back the acknowledgement alone did not do it: Chrome keeps two frames in flight, and sent 25 a second)
+        const gap = Date.now() - (driven.get(port + ':' + id) || 0) < DRIVEN_MS ? FRAME_MS_DRIVEN : FRAME_MS
+        held = { d: m.params.data, w: md.deviceWidth || 0, h: md.deviceHeight || 0 }
+        if (!heldTimer) heldTimer = setTimeout(() => { heldTimer = 0; if (closed || !held) return; lastSent = Date.now(); send('frame', held); held = null }, Math.max(0, lastSent + gap - Date.now()))
+        const wait = Math.max(0, lastAck + gap - Date.now())
         setTimeout(() => { if (!closed) { lastAck = Date.now(); call('Page.screencastFrameAck', { sessionId: m.params.sessionId }) } }, wait)
       } else if (m.id && shotId.has(m.id)) {
         shotId.delete(m.id)
@@ -205,6 +215,8 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
   // text (typed at once: an IME's result, a paste), compose (an IME's text while it is being composed)
   async function act(port, id, a = {}) {
     port = Number(port)
+    driven.set(port + ':' + id, Date.now())
+    if (driven.size > 200) driven.delete(driven.keys().next().value)
     if (!allowed.has(port)) await list()
     if (!allowed.has(port)) return [404, {}]
     const what = String(a.act || '')

@@ -1326,7 +1326,7 @@ async function muxSub(body) {
   const out = (type, data) => { if (!sreq.closed) try { m.res.write('event: m\ndata: ' + (k + ' ' + type + ' ' + data).split('\n').join('\ndata: ') + '\n\n') } catch {} }
   let pending = ''
   const sres = {
-    writeHead(code) { if (code !== 200) out('gone', String(code)); return sres },
+    writeHead(code) { if (code !== 200) out('_refused', String(code)); return sres },
     end() { return sres },
     write(chunk) {
       pending += String(chunk)
@@ -1342,6 +1342,8 @@ async function muxSub(body) {
   }
   m.subs.set(k, sreq)
   if (body.kind === 'agent') agents.stream(sreq, sres, String(body.id || ''))
+  // the browser panel's live picture of a page: the same on this connection
+  else if (body.kind === 'browser') await browsers.stream(sreq, sres, body.port, String(body.id || ''), { w: body.w, h: body.h })
   else await streamSession(sreq, sres, String(body.session || ''), String(body.sub || ''))
   // closed while it was starting, before it listened: told again
   if (sreq.closed) sreq.emit('close')
@@ -2452,7 +2454,7 @@ const server = http.createServer(async (req, res) => {
     // a page's live picture: not under /api/, so the phone app's relay never carries it (a picture cannot be masked)
     if (url.pathname === '/browser/stream') {
       if (!sameToken(url.searchParams.get('token') || '')) { res.writeHead(403).end(); return }
-      await browsers.stream(req, res, url.searchParams.get('port'), url.searchParams.get('id') || '')
+      await browsers.stream(req, res, url.searchParams.get('port'), url.searchParams.get('id') || '', { w: url.searchParams.get('w'), h: url.searchParams.get('h') })
       return
     }
     if (url.pathname === '/artifacts') {
