@@ -331,5 +331,9 @@ export function createBrowsers({ processes, roots, mask, clip, dataDir }) {
   const sharedPort = () => (sharedAlive() ? shared.port : 0)
   process.on('exit', stopShared)
 
+  // looked for at start (one left running from before the monitor started again) and every minute: sharedPort() is read
+  // without waiting, by what the agents are told, which would otherwise know of it only once the panel was opened
+  checkShared().catch(() => {})
+  setInterval(() => { checkShared().catch(() => {}) }, 60000).unref?.()
   return { list, stream, act, shot, startShared, stopShared, sharedPort }
 }
