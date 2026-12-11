@@ -112,7 +112,8 @@ app, the app's own (show or hide the window, zoom, reload, back and forward).
   subagents). Drag to move, the wheel or − + to zoom (the percentage fits it again); a
   click on a robot or its label (over its head; the desks carry no names, only the free one is marked **+ New seat**) picks it and opens its conversation with the message box ready; the browser and artifacts on the walls open
   theirs. The office has no project row: its name is at the room's top left, and **📋 Board**, **💬 Team chat**,
-  **+ New agent** and **Org chart | Office** at its top right; the board and the team chat open over the page from there (the
+  **+ New agent** and **Org chart | Office** at its top right (too narrow for them all on one line — a pane of the split
+  view, a small window — the room's look and these buttons go under **⋯**, and come back once there is room); the board and the team chat open over the page from there (the
   board on the wall opens it too), with a tab to switch and Esc to close; its left edge drags it wider (the board shows more
   columns), a double click there sets it back. A third tab, **📚 Library**, opened by a click on the bookcases (or the sign
   over them), looks through the project's working folder: its folders to go into, a file's contents beside them (text, a
