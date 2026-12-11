@@ -572,7 +572,7 @@ api.onOpened((info) => {
   const g = newGroup(); addPane(g, info); select(g.gid); sync()
 })
 api.onShown(() => ready.then(() => { if (!groups.size) openNew(); else select(active) }))
-api.onDock(setDock)
+api.onDock?.(setDock)
 api.onLang((l) => {
   if (!TEXT[l] || l === lang) return
   lang = l; words()
@@ -583,7 +583,7 @@ $('new').addEventListener('click', () => openNew())
 $('pick').addEventListener('click', () => { const r = $('pick').getBoundingClientRect(); api.menu(Math.round(r.left), Math.round(r.bottom)) })
 // beside the page the panel is narrow: its split button stacks the panes instead
 $('split').addEventListener('click', () => split(groups.get(active), dock === 'bottom' ? 'row' : 'column'))
-$('dock').addEventListener('click', () => { const r = $('dock').getBoundingClientRect(); api.dockMenu(Math.round(r.left), Math.round(r.bottom)) })
+$('dock').addEventListener('click', () => { const r = $('dock').getBoundingClientRect(); api.dockMenu?.(Math.round(r.left), Math.round(r.bottom)) })
 $('hide').addEventListener('click', () => api.hide())
 
 // the keyboard button: the panel's keys, over the terminals; again, Esc or a click elsewhere closes them

@@ -362,7 +362,8 @@ function toggleTerminal(show = !termOpen) {
     win.contentView.addChildView(term)
     const wc = term.webContents
     wc.loadFile(path.join(__dirname, 'terminal.html'), { query: { platform: process.platform, lang, dock: termDock } })
-    wc.on('did-finish-load', () => { if (termOpen && term) wc.send('monitor-term-shown') })
+    // the side it sits on now (the view drawn again after the memory check keeps the query it was first loaded with)
+    wc.on('did-finish-load', () => { wc.send('monitor-term-dock', termDock); if (termOpen && term) wc.send('monitor-term-shown') })
     wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' } })
     wc.on('will-navigate', (e) => e.preventDefault())
     termKeys(wc)

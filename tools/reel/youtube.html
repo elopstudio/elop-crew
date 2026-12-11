@@ -158,7 +158,7 @@ const TERM = {
   write: (id, data) => typeInto(id, data),
   resize: async () => {}, close: async (id) => { SHELLS.delete(id); each('exit', id, 0); }, rename: async () => {}, layout: async () => {}, clear: async () => {},
   runs: async () => [], onAgent: () => {}, prefs: async () => ({ autoAgents: true, autoClose: true }), onPrefs: () => {},
-  tabMenu: async () => {}, onCommand: () => {}, menu: async () => {}, hide: async () => showTerm(false), drag: () => {}, copy: async () => {}, paste: async () => '',
+  tabMenu: async () => {}, onCommand: () => {}, menu: async () => {}, hide: async () => showTerm(false), drag: () => {}, dockMenu: async () => {}, dock: async () => {}, onDock: () => {}, copy: async () => {}, paste: async () => '',
   onData: (fn) => tcb.data.push(fn), onCwd: (fn) => tcb.cwd.push(fn), onExit: (fn) => tcb.exit.push(fn), onOpened: (fn) => tcb.opened.push(fn), onShown: (fn) => tcb.shown.push(fn), onLang: () => {},
 };
 function newShell(o = {}) {
