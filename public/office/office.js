@@ -11,6 +11,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { OutlinePass } from 'three/addons/postprocessing/OutlinePass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const CSS = `
@@ -816,10 +817,21 @@ export function createOffice(api) {
     for (const x of decoTrash) x.dispose(); decoTrash = []; decoTw = []; decoAnim = []; decoG = null;
   }
   // many of one small thing at once (leaves, bulbs, petals): one draw for all
-  function many(P, g, mat, pts, s = 1) {
+  function many(P, g, mat, pts, s = 1, turn = 0) {
     const im = new THREE.InstancedMesh(g, mat, pts.length), o = new THREE.Object3D();
-    pts.forEach(([x, h, y], i) => { o.position.set(x, h, y); o.rotation.set(0, 0, 0); o.scale.setScalar(pts[i][3] || s); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+    pts.forEach(([x, h, y], i) => { o.position.set(x, h, y); o.rotation.set(0, turn, 0); o.scale.setScalar(pts[i][3] || s); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
     im.castShadow = false; im.receiveShadow = true; P.add(im); decoTrash.push({ dispose: () => im.dispose() }); return im;
+  }
+  /* the evening's light: each bulb's glow on the wall behind it, a soft wash down the wall under a garland, a pool of
+     light on the floor, a real light at the tree or the pumpkins — all at nothing by day and full at night (decoStep) */
+  const additive = (c, map = glowTex) => { const m = new THREE.MeshBasicMaterial({ map, color: c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }); decoTrash.push(m); return m; };
+  let washTex = null;
+  function pool(P, x, y, r, c, base, flick) {
+    const m = additive(c), p = mesh(P, geo('pool', () => new THREE.CircleGeometry(1, 40)), m, x, 0.05, y, { cast: false, recv: false });
+    p.rotation.x = -Math.PI / 2; p.scale.setScalar(r); p.userData.noAO = 1; decoTw.push({ kind: 'pool', m, base, flick, ph: x * 3.1 + y }); return p;
+  }
+  function lamp(P, x, h, y, c, base, flick) {
+    const l = new THREE.PointLight(c, 0, 6.5, 1.25); l.position.set(x, h, y); P.add(l); decoTw.push({ kind: 'light', l, base, flick, ph: x + y * 2.3 }); return l;
   }
   // a garland swagged along the top of a wall, from a to b (floor points), leaves and bulbs in turn
   function garland(P, a, b, d) {
@@ -835,7 +847,18 @@ export function createOffice(api) {
       bulbs[k % bulbs.length].push([a[0] + ux * u + d.n[0] * 0.11, z, a[1] + uy * u + d.n[1] * 0.11]);
     }
     many(P, sphG(0.05), M(d.leaf, { roughness: 0.75 }), leaves);
-    d.bulbs.forEach((c, i) => { if (!bulbs[i].length) return; const m = glowM(c); many(P, sphG(0.032), m, bulbs[i]); if (d.twinkle) decoTw.push([m, i * 1.7]); });
+    const turn = d.n[0] ? Math.PI / 2 : 0;
+    d.bulbs.forEach((c, i) => {
+      if (!bulbs[i].length) return;
+      const m = glowM(c); many(P, sphG(0.036), m, bulbs[i]); decoTw.push({ kind: 'bulb', m, ph: i * 1.7, tw: d.twinkle });
+      // its glow on the wall, just behind it
+      const hm = additive(c), im = many(P, geo('halo', () => new THREE.PlaneGeometry(0.62, 0.62)), hm, bulbs[i].map(([x, z, y]) => [x - d.n[0] * 0.09, z - 0.03, y - d.n[1] * 0.09]), 1, turn);
+      im.userData.noAO = 1; im.receiveShadow = false; decoTw.push({ kind: 'halo', m: hm, ph: i * 1.7, tw: d.twinkle });
+    });
+    // and the wash of their light down the wall
+    washTex ||= tex(4, 128, (g, w, h) => { const r = g.createLinearGradient(0, 0, 0, h); r.addColorStop(0, 'rgba(255,255,255,0)'); r.addColorStop(0.12, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, w, h); });
+    const wm = additive(d.wash, washTex), wp = mesh(P, geo('wash' + len.toFixed(2), () => new THREE.PlaneGeometry(len, 1.25)), wm, a[0] + ux * len / 2 + d.n[0] * 0.012, top - 0.55, a[1] + uy * len / 2 + d.n[1] * 0.012, { cast: false, recv: false });
+    wp.rotation.y = turn; wp.userData.noAO = 1; decoTw.push({ kind: 'pool', m: wm, base: 0.32 });
   }
   function xmasTree(P, x, y, s) {
     const g = new THREE.Group(); g.position.set(x, 0, y); g.scale.setScalar(s); P.add(g);
@@ -850,11 +873,15 @@ export function createOffice(api) {
     BAUB.forEach((c, i) => many(g, sphG(0.055), M(c, { metalness: i === 1 || i === 3 ? 0.6 : 0.1, roughness: 0.22, clearcoat: 1 }), baubles[i]));
     const LIGHT = ['#ffd76a', '#ff5d6c', '#7cc8ff', '#9dff9a'], lights = LIGHT.map(() => []);
     for (let k = 0; k < 64; k++) { const u = k / 64, h = 0.36 + u * 1.55, r = 0.8 * (1 - u) * 0.98 + 0.03, a = u * Math.PI * 2 * 5.5; lights[k % 4].push([Math.cos(a) * r, h, Math.sin(a) * r]); }
-    LIGHT.forEach((c, i) => { const m = glowM(c, 1.2); many(g, sphG(0.026), m, lights[i]); decoTw.push([m, i * 1.3 + 0.5]); });
+    LIGHT.forEach((c, i) => { const m = glowM(c, 1.2); many(g, sphG(0.03), m, lights[i]); decoTw.push({ kind: 'bulb', m, ph: i * 1.3 + 0.5, tw: true }); });
+    // its warm light round it: on the floor, in the air, on what stands near
+    pool(g, 0, 0, 2.3, '#ffb35c', 0.5); lamp(g, 0, 1.15, 0.35, '#ffb35c', 5 * s);
+    const sm = new THREE.SpriteMaterial({ map: glowTex, color: '#ffcf7a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }); decoTrash.push(sm);
+    const halo = new THREE.Sprite(sm); halo.position.set(0, 1.15, 0); halo.scale.setScalar(3.4); g.add(halo); decoTw.push({ kind: 'pool', m: sm, base: 0.2 });
     // the star, turned to the viewer
     const sh = new THREE.Shape(); for (let k = 0; k < 10; k++) { const r = k % 2 ? 0.07 : 0.16, a = k / 10 * Math.PI * 2 + Math.PI / 2; (k ? sh.lineTo : sh.moveTo).call(sh, Math.cos(a) * r, Math.sin(a) * r); }
     const st = mesh(g, geo('star', () => new THREE.ExtrudeGeometry(sh, { depth: 0.04, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 })), glowM('#ffd23f', 0.8), 0, 2.08, 0);
-    st.rotation.y = Math.PI / 4; decoTw.push([st.material, 0, 0.5]);
+    st.rotation.y = Math.PI / 4; decoTw.push({ kind: 'star', m: st.material });
     // presents round its foot
     seed = 23; const GIFT = [['#e63946', '#ffe08a'], ['#2f8f5b', '#ffffff'], ['#4d8bff', '#ffcf3f'], ['#ffcf3f', '#e63946'], ['#c7a8ff', '#ffffff']];
     GIFT.forEach(([c, rib], i) => {
@@ -877,7 +904,7 @@ export function createOffice(api) {
   }
   // a jack-o'-lantern: a ribbed pumpkin, its face lit from inside, turned to the viewer
   let pumpkinFace = null, pumpkinMat = null;
-  function pumpkin(P, x, y, s) {
+  function pumpkin(P, x, y, s, light) {
     const g = new THREE.Group(); g.position.set(x, 0, y); g.scale.setScalar(s); P.add(g);
     const pg = geo('pumpkin', () => { const q = new THREE.SphereGeometry(0.28, 40, 24), v = q.attributes.position; for (let i = 0; i < v.count; i++) { const px = v.getX(i), pz = v.getZ(i), a = Math.atan2(pz, px), k = 1 - 0.07 * Math.pow(Math.abs(Math.cos(a * 4)), 0.6); v.setXYZ(i, px * k, v.getY(i) * 0.78, pz * k); } q.computeVertexNormals(); return q; });
     mesh(g, pg, M('#f28c28', { roughness: 0.55, clearcoat: 0.35 }), 0, 0.22, 0);
@@ -890,12 +917,15 @@ export function createOffice(api) {
     });
     pumpkinMat ||= new THREE.MeshStandardMaterial({ map: pumpkinFace, transparent: true, emissive: '#ffffff', emissiveMap: pumpkinFace, emissiveIntensity: 1.1, roughness: 1, depthWrite: false });
     const f = mesh(g, geo('pface', () => new THREE.PlaneGeometry(0.42, 0.42)), pumpkinMat, 0.19, 0.22, 0.19, { cast: false, recv: false });
-    f.rotation.y = Math.PI / 4; f.userData.noAO = 1; if (!decoTw.some(([m]) => m === pumpkinMat)) decoTw.push([pumpkinMat, 0, 0.35]);
+    f.rotation.y = Math.PI / 4; f.userData.noAO = 1; if (!decoTw.some((e) => e.m === pumpkinMat)) decoTw.push({ kind: 'flame', m: pumpkinMat, ph: 0 });
+    pool(P, x + 0.25 * s, y + 0.25 * s, 0.75 * s, '#ff8a2a', 0.5, true);
+    if (light) lamp(P, x + 0.3 * s, 0.35 * s, y + 0.3 * s, '#ff8a2a', 3.2, true);
     return g;
   }
   function ghost(P, x, y, h, ph) {
     const g = new THREE.Group(); g.position.set(x, h, y); g.rotation.y = Math.PI / 4; g.scale.setScalar(1.45); P.add(g);
     const wm = M('#f7f8ff', { roughness: 0.5, clearcoat: 0.3, transparent: true, opacity: 0.9, emissive: '#c8d2ff', emissiveIntensity: 0.15, side: THREE.DoubleSide });
+    if (!decoTw.some((e) => e.m === wm)) decoTw.push({ kind: 'ghost', m: wm });
     mesh(g, sphG(0.22), wm, 0, 0.22, 0); mesh(g, geo('ghostskirt', () => new THREE.CylinderGeometry(0.22, 0.3, 0.32, 24, 1, true)), wm, 0, 0.06, 0);
     const eye = M('#22202b', { roughness: 0.4 }); [-1, 1].forEach((sd) => { const e = mesh(g, sphG(0.035), eye, sd * 0.075, 0.27, 0.2, { cast: false }); e.scale.set(1, 1.4, 0.5); });
     const o = mesh(g, sphG(0.03), eye, 0, 0.18, 0.21, { cast: false }); o.scale.set(1, 1.3, 0.5);
@@ -911,7 +941,9 @@ export function createOffice(api) {
     seed = Math.round(x * 7 + y * 13) || 5; const PINK = ['#ffc2d4', '#ffd9e4', '#ff9fbf', '#fff0f4'], cl = PINK.map(() => []);
     for (let k = 0; k < 26; k++) { const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 0.55; cl[k % 4].push([Math.cos(a) * r, 1.35 + (rnd() - 0.4) * 0.45 * (1 - r * 0.8), Math.sin(a) * r, 0.75 + rnd() * 0.6]); }
     PINK.forEach((c, i) => many(g, sphG(0.17), M(c, { roughness: 0.85, sheen: 0.6, sheenColor: new THREE.Color('#ffffff') }), cl[i]));
+    pool(g, 0, 0, 1.5, '#ffb8cf', 0.3);
     if (!fall) return g;
+    lamp(g, 0, 1.6, 0.4, '#ffd0de', 2.2 * s);
     const N = 18, petals = Array.from({ length: N }, () => ({ a: rnd() * Math.PI * 2, r: 0.15 + rnd() * 0.75, ph: rnd(), sp: 0.12 + rnd() * 0.1, sw: rnd() * 6 }));
     const im = many(g, geo('petal', () => new THREE.CircleGeometry(0.035, 6)), M('#ffb3c8', { roughness: 0.8, side: THREE.DoubleSide }), petals.map(() => [0, 0, 0]));
     const o = new THREE.Object3D();
@@ -922,15 +954,16 @@ export function createOffice(api) {
     return g;
   }
   const DECO_LOOK = {
-    xmas: { leaf: '#247a4b', bulbs: ['#ffd76a', '#ff5d6c', '#7cc8ff', '#9dff9a'], twinkle: true },
-    halloween: { leaf: '#3a2848', bulbs: ['#ff8a1f', '#a45cff', '#ff8a1f', '#9dff6a'], twinkle: true },
-    spring: { leaf: '#8fd18a', bulbs: ['#ffb3c8', '#ffffff', '#ffe27a'], twinkle: false },
+    xmas: { leaf: '#247a4b', bulbs: ['#ffd76a', '#ff5d6c', '#7cc8ff', '#9dff9a'], twinkle: true, wash: '#ffc27a' },
+    halloween: { leaf: '#3a2848', bulbs: ['#ff8a1f', '#a45cff', '#ff8a1f', '#9dff6a'], twinkle: true, wash: '#ff8a3a' },
+    spring: { leaf: '#8fd18a', bulbs: ['#ffe2b0', '#ffc2d4', '#fff3d6'], twinkle: false, wash: '#ffd6c4' },
   };
   function decorate() {
     decoClear(); if (!world || decoKind === 'none') return;
     const P = decoG = new THREE.Group(); world.add(P);
     const look = DECO_LOOK[decoKind], wallW = B.w, wallD = B.d;
     garland(P, [0, 0], [wallW, 0], { ...look, n: [0, 1] }); garland(P, [0, 0], [0, wallD], { ...look, n: [1, 0] });
+    if (MODE === 'room') for (const [x, y] of lampSpots) pool(P, x, y, 1.9, '#ffb466', 0.16);   // the corners of the room lit warm at night
     // the big piece: by the break area in the office, in the lobby in the building; a small one in every room
     const big = MODE === 'room' ? [10.1, S(11.3)] : [BL.XE + 0.55, BL.CY + 1.45], bigS = MODE === 'room' ? 1 : 0.8;
     const small = MODE === 'room' ? [[2.0, S(7.4)], [5.2, S(11.25)], [17.3, 4.6]] : BL.rooms.map((r) => [r.x0 + 0.38, r.front === 's' ? r.z1 - 0.4 : r.z0 + 0.4]);   // by each room's glass front, left of its door
@@ -939,7 +972,7 @@ export function createOffice(api) {
       if (MODE === 'room') wreath(P, 0, 1.75, S(9.75), 'x'); else wreath(P, 0, 1.7, BL.CY, 'x');   // over the pantry; at the corridor's end
       if (MODE === 'bldg') small.forEach(([x, y]) => xmasTree(P, x, y, 0.4));
     } else if (decoKind === 'halloween') {
-      pumpkin(P, ...big, 1.8 * bigS); pumpkin(P, big[0] + 0.7 * bigS, big[1] + 0.3, 1.15 * bigS); pumpkin(P, big[0] - 0.45 * bigS, big[1] + 0.6, 0.9 * bigS);
+      pumpkin(P, ...big, 1.8 * bigS, true); pumpkin(P, big[0] + 0.7 * bigS, big[1] + 0.3, 1.15 * bigS); pumpkin(P, big[0] - 0.45 * bigS, big[1] + 0.6, 0.9 * bigS);
       small.forEach(([x, y]) => pumpkin(P, x, y, 1.0));
       (MODE === 'room' ? [[6.0, S(9.6), 1.7], [13.8, S(7.4), 2.0], [2.6, 3.0, 1.9]] : BL.rooms.slice(0, 4).map((r) => [(r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 1.9])).forEach(([x, y, h], i) => ghost(P, x, y, h, i * 2.1));
     } else if (decoKind === 'spring') {
@@ -969,16 +1002,32 @@ export function createOffice(api) {
     }
     h.traverse((c) => { c.userData.agent = r.root.userData.agent; });
   }
+  // how far into the evening it is, for the lights: nothing by day, all of it by night
+  const nightF = () => { const x = Math.min(1, Math.max(0, (day.n - 0.2) / 0.6)); return x * x * (3 - 2 * x); };
   function decoStep(t) {
-    if (!decoTw.length && !decoAnim.length) return;
-    const night = 0.75 + 0.6 * day.n;
-    for (const [m, ph, base] of decoTw) m.emissiveIntensity = (base ?? 0.25) + night * (0.55 + 0.45 * Math.sin(t * 2.3 + ph)) * (base != null ? 0.6 : 1);
+    const nf = nightF(), on = decoKind !== 'none' && !!decoG;
+    bloom.enabled = on && !PX && nf > 0.04; bloom.strength = 0.2 + 0.7 * nf;
+    if (!on) return;
+    // a candle's flicker; a bulb's twinkle (or, for the steady ones, a slow breath)
+    const flick = (ph) => 0.8 + 0.2 * (0.5 * Math.sin(t * 9.1 + ph) + 0.3 * Math.sin(t * 15.7 + ph * 2) + 0.2 * Math.sin(t * 3.3 + ph));
+    for (const e of decoTw) {
+      const tw = e.tw === false ? 0.75 + 0.25 * Math.sin(t * 0.8 + e.ph) : 0.5 + 0.5 * Math.sin(t * 2.3 + e.ph);
+      switch (e.kind) {
+        case 'bulb': e.m.emissiveIntensity = 0.7 + 0.3 * tw + nf * (1.4 + 3.4 * tw); break;
+        case 'halo': e.m.opacity = nf * (0.12 + 0.45 * tw); break;
+        case 'star': e.m.emissiveIntensity = 1 + nf * (3.2 + 0.8 * Math.sin(t * 1.6)); break;
+        case 'flame': e.m.emissiveIntensity = 1.1 + nf * 3.2 * flick(e.ph); break;
+        case 'ghost': e.m.emissiveIntensity = 0.15 + nf * (0.55 + 0.15 * Math.sin(t * 1.2)); break;
+        case 'pool': e.m.opacity = nf * e.base * (e.flick ? flick(e.ph) : 1); break;
+        case 'light': e.l.intensity = nf * e.base * (e.flick ? flick(e.ph) : 0.92 + 0.08 * Math.sin(t * 2.3 + e.ph)); break;
+      }
+    }
     for (const f of decoAnim) f(t);
   }
   function setDeco(k) {
     decoKind = DECOS[k] ? k : 'none';
     try { localStorage.setItem('office.deco', decoKind); } catch (e) {}
-    decorate(); for (const r of robots) dress(r); decoMenu();
+    decorate(); for (const r of robots) dress(r); decoMenu(); applyTheme();
   }
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.44, 48), new THREE.MeshBasicMaterial({ color: '#3a63d8', transparent: true, opacity: 0.75, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.userData.noAO = 1; ring.visible = false; scene.add(ring);
@@ -1190,7 +1239,9 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
   // laid over the room rather than added to it, so the line stays blue on a light floor too
   { const m = outline.overlayMaterial; m.fragmentShader = m.fragmentShader.replace('gl_FragColor = finalColor;', 'float a = clamp(finalColor.a, 0.0, 0.75); gl_FragColor = finalColor.a > 0.0001 ? vec4(finalColor.rgb / finalColor.a * a, a) : vec4(0.0);');
     m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.needsUpdate = true; }
-  composer.addPass(px); composer.addPass(outline); composer.addPass(new OutputPass());
+  // the decorations' lights bloom at night: only what is far brighter than any lit surface (their bulbs, a star, a candle)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.55, 1.4); bloom.enabled = false;
+  composer.addPass(px); composer.addPass(outline); composer.addPass(bloom); composer.addPass(new OutputPass());
   function resize() {
     const r = stage.getBoundingClientRect(); if (!r.width || !r.height) return;
     VW = r.width; VH = r.height;
@@ -1900,7 +1951,8 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
   function applyTheme() {
     day = dayAt(hourNow()); theme = day.n > 0.5 ? 'dark' : 'light';
     for (const [m, key] of themed) m.color.set(key === 'cap' && wx.snow ? '#f2f5f9' : C(key));
-    hemi.intensity = hemiBase = day.hemi[0] * (0.8 + 0.2 * wx.sun); hemi.color.set(day.hemi[1]); hemi.groundColor.set(day.hemi[2]); sun.intensity = day.sun[0] * wx.sun; sun.color.set(wx.grey > 0.5 ? mixC(day.sun[1], '#dfe6f0', 0.5) : day.sun[1]); scene.environmentIntensity = day.env;
+    const dim = decoKind !== 'none' ? 1 - 0.32 * nightF() : 1;   // decorated, the room a little darker at night, so its lights carry it
+    hemi.intensity = hemiBase = day.hemi[0] * (0.8 + 0.2 * wx.sun) * dim; hemi.color.set(day.hemi[1]); hemi.groundColor.set(day.hemi[2]); sun.intensity = day.sun[0] * wx.sun * dim; sun.color.set(wx.grey > 0.5 ? mixC(day.sun[1], '#dfe6f0', 0.5) : day.sun[1]); scene.environmentIntensity = day.env * dim;
     sunAt();
     scene.traverse((o) => { if (o.material?.userData?.beam) { o.material.opacity = day.beam[0] * wx.beam; o.material.color.set(day.beam[1]); } });
     const amt = wxAmt(), dense = amt > 1 ? 1.7 : 1;
