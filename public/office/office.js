@@ -809,12 +809,12 @@ export function createOffice(api) {
      and lights, garlands along the top of the walls, hats on the robots; drawn over the room as it is, nothing moves ── */
   const robots = new Set();
   let decoKind = (() => { try { const v = localStorage.getItem('office.deco'); return DECOS[v] ? v : 'none'; } catch (e) { return 'none'; } })();
-  let decoG = null, decoTrash = [], decoTw = [], decoAnim = [];
+  let decoG = null, decoTrash = [], decoTw = [], decoAnim = [], decoShared = new Map();
   const geo = (k, f) => { if (!gcache.has(k)) gcache.set(k, f()); return gcache.get(k); };
   const glowM = (c, k = 0.9) => M(c, { emissive: c, emissiveIntensity: k, roughness: 0.3, clearcoat: 0.8 });
   function decoClear() {
     if (decoG) decoG.removeFromParent();
-    for (const x of decoTrash) x.dispose(); decoTrash = []; decoTw = []; decoAnim = []; decoG = null;
+    for (const x of decoTrash) x.dispose(); decoTrash = []; decoTw = []; decoAnim = []; decoShared = new Map(); decoG = null;
   }
   // many of one small thing at once (leaves, bulbs, petals): one draw for all
   function many(P, g, mat, pts, s = 1, turn = 0) {
@@ -858,8 +858,9 @@ export function createOffice(api) {
     // and the wash of their light down the wall
     washTex ||= tex(4, 128, (g, w, h) => { const r = g.createLinearGradient(0, 0, 0, h); r.addColorStop(0, 'rgba(255,255,255,0)'); r.addColorStop(0.12, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, w, h); });
     const wm = additive(d.wash, washTex), wp = mesh(P, geo('wash' + len.toFixed(2), () => new THREE.PlaneGeometry(len, 1.25)), wm, a[0] + ux * len / 2 + d.n[0] * 0.012, top - 0.55, a[1] + uy * len / 2 + d.n[1] * 0.012, { cast: false, recv: false });
-    wp.rotation.y = turn; wp.userData.noAO = 1; decoTw.push({ kind: 'pool', m: wm, base: 0.32 });
+    wp.rotation.y = turn; wp.userData.noAO = 1; decoTw.push({ kind: 'pool', m: wm, base: 0.22 });
   }
+  const starG = () => geo('star', () => { const sh = new THREE.Shape(); for (let k = 0; k < 10; k++) { const r = k % 2 ? 0.07 : 0.16, a = k / 10 * Math.PI * 2 + Math.PI / 2; (k ? sh.lineTo : sh.moveTo).call(sh, Math.cos(a) * r, Math.sin(a) * r); } const q = new THREE.ExtrudeGeometry(sh, { depth: 0.04, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 }); q.translate(0, 0, -0.02); return q; });
   function xmasTree(P, x, y, s) {
     const g = new THREE.Group(); g.position.set(x, 0, y); g.scale.setScalar(s); P.add(g);
     mesh(g, cylG(0.72, 0.72, 0.02, 40), M('#f4f6fb', { roughness: 0.9, clearcoat: 0 }), 0, 0.01, 0, { cast: false });
@@ -875,12 +876,11 @@ export function createOffice(api) {
     for (let k = 0; k < 64; k++) { const u = k / 64, h = 0.36 + u * 1.55, r = 0.8 * (1 - u) * 0.98 + 0.03, a = u * Math.PI * 2 * 5.5; lights[k % 4].push([Math.cos(a) * r, h, Math.sin(a) * r]); }
     LIGHT.forEach((c, i) => { const m = glowM(c, 1.2); many(g, sphG(0.03), m, lights[i]); decoTw.push({ kind: 'bulb', m, ph: i * 1.3 + 0.5, tw: true }); });
     // its warm light round it: on the floor, in the air, on what stands near
-    pool(g, 0, 0, 2.3, '#ffb35c', 0.5); lamp(g, 0, 1.15, 0.35, '#ffb35c', 5 * s);
+    pool(g, 0, 0, 2.3, '#ffb35c', 0.38); lamp(g, 0, 1.15, 0.35, '#ffb35c', 3.8 * s);
     const sm = new THREE.SpriteMaterial({ map: glowTex, color: '#ffcf7a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }); decoTrash.push(sm);
-    const halo = new THREE.Sprite(sm); halo.position.set(0, 1.15, 0); halo.scale.setScalar(3.4); g.add(halo); decoTw.push({ kind: 'pool', m: sm, base: 0.2 });
+    const halo = new THREE.Sprite(sm); halo.position.set(0, 1.15, 0); halo.scale.setScalar(3.4); g.add(halo); decoTw.push({ kind: 'pool', m: sm, base: 0.15 });
     // the star, turned to the viewer
-    const sh = new THREE.Shape(); for (let k = 0; k < 10; k++) { const r = k % 2 ? 0.07 : 0.16, a = k / 10 * Math.PI * 2 + Math.PI / 2; (k ? sh.lineTo : sh.moveTo).call(sh, Math.cos(a) * r, Math.sin(a) * r); }
-    const st = mesh(g, geo('star', () => new THREE.ExtrudeGeometry(sh, { depth: 0.04, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 })), glowM('#ffd23f', 0.8), 0, 2.08, 0);
+    const st = mesh(g, starG(), glowM('#ffd23f', 0.8), 0, 2.08, 0);
     st.rotation.y = Math.PI / 4; decoTw.push({ kind: 'star', m: st.material });
     // presents round its foot
     seed = 23; const GIFT = [['#e63946', '#ffe08a'], ['#2f8f5b', '#ffffff'], ['#4d8bff', '#ffcf3f'], ['#ffcf3f', '#e63946'], ['#c7a8ff', '#ffffff']];
@@ -904,9 +904,10 @@ export function createOffice(api) {
   }
   // a jack-o'-lantern: a ribbed pumpkin, its face lit from inside, turned to the viewer
   let pumpkinFace = null, pumpkinMat = null;
+  const pumpkinG = () => geo('pumpkin', () => { const q = new THREE.SphereGeometry(0.28, 40, 24), v = q.attributes.position; for (let i = 0; i < v.count; i++) { const px = v.getX(i), pz = v.getZ(i), a = Math.atan2(pz, px), k = 1 - 0.07 * Math.pow(Math.abs(Math.cos(a * 4)), 0.6); v.setXYZ(i, px * k, v.getY(i) * 0.78, pz * k); } q.computeVertexNormals(); return q; });
   function pumpkin(P, x, y, s, light) {
     const g = new THREE.Group(); g.position.set(x, 0, y); g.scale.setScalar(s); P.add(g);
-    const pg = geo('pumpkin', () => { const q = new THREE.SphereGeometry(0.28, 40, 24), v = q.attributes.position; for (let i = 0; i < v.count; i++) { const px = v.getX(i), pz = v.getZ(i), a = Math.atan2(pz, px), k = 1 - 0.07 * Math.pow(Math.abs(Math.cos(a * 4)), 0.6); v.setXYZ(i, px * k, v.getY(i) * 0.78, pz * k); } q.computeVertexNormals(); return q; });
+    const pg = pumpkinG();
     mesh(g, pg, M('#f28c28', { roughness: 0.55, clearcoat: 0.35 }), 0, 0.22, 0);
     const stem = mesh(g, cylG(0.025, 0.04, 0.1, 10), M('#5a7a2e', { roughness: 0.8 }), 0.01, 0.47, 0); stem.rotation.z = 0.25;
     pumpkinFace ||= tex(256, 256, (c, w, h) => {
@@ -918,8 +919,8 @@ export function createOffice(api) {
     pumpkinMat ||= new THREE.MeshStandardMaterial({ map: pumpkinFace, transparent: true, emissive: '#ffffff', emissiveMap: pumpkinFace, emissiveIntensity: 1.1, roughness: 1, depthWrite: false });
     const f = mesh(g, geo('pface', () => new THREE.PlaneGeometry(0.42, 0.42)), pumpkinMat, 0.19, 0.22, 0.19, { cast: false, recv: false });
     f.rotation.y = Math.PI / 4; f.userData.noAO = 1; if (!decoTw.some((e) => e.m === pumpkinMat)) decoTw.push({ kind: 'flame', m: pumpkinMat, ph: 0 });
-    pool(P, x + 0.25 * s, y + 0.25 * s, 0.75 * s, '#ff8a2a', 0.5, true);
-    if (light) lamp(P, x + 0.3 * s, 0.35 * s, y + 0.3 * s, '#ff8a2a', 3.2, true);
+    pool(P, x + 0.25 * s, y + 0.25 * s, 0.75 * s, '#ff8a2a', 0.4, true);
+    if (light) lamp(P, x + 0.3 * s, 0.35 * s, y + 0.3 * s, '#ff8a2a', 2.5, true);
     return g;
   }
   function ghost(P, x, y, h, ph) {
@@ -953,17 +954,78 @@ export function createOffice(api) {
     });
     return g;
   }
+  /* the smaller lights spread through the room, not only along its walls: a candle on every desk, lanterns hung over
+     the walkways, a string of bulbs along the top of the glass, a glowing ball on the floor by the bean bags */
+  const sharedM = (k, f) => { if (!decoShared.has(k)) decoShared.set(k, f()); return decoShared.get(k); };
+  const glowSprite = (c, base, ph, flick) => { const m = new THREE.SpriteMaterial({ map: glowTex, color: c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }); decoTrash.push(m); decoTw.push({ kind: 'pool', m, base, flick, ph }); return m; };
+  const VIEW = new THREE.Vector3(1, 0.92, 1).normalize();
+  // soft round glows turned to the viewer, many at once
+  function facing(P, pts, m, size) {
+    const im = new THREE.InstancedMesh(geo('glowq', () => new THREE.PlaneGeometry(1, 1)), m, pts.length), o = new THREE.Object3D();
+    pts.forEach(([x, h, y], i) => { o.position.set(x, h, y); o.lookAt(x + VIEW.x, h + VIEW.y, y + VIEW.z); o.scale.setScalar(size); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+    im.castShadow = im.receiveShadow = false; im.userData.noAO = 1; P.add(im); decoTrash.push({ dispose: () => im.dispose() }); return im;
+  }
+  function candle(P, x, h, y, wax, k) {
+    const ph = (k % 3) * 2.1;
+    mesh(P, cylG(0.03, 0.034, 0.11, 14), M(wax, { roughness: 0.55, sheen: 0.4, sheenColor: new THREE.Color('#ffffff') }), x, h + 0.055, y, { cast: false });
+    const fm = sharedM('flame' + ph, () => { const m = new THREE.MeshBasicMaterial({ color: '#ffcf70', toneMapped: false }); decoTrash.push(m); decoTw.push({ kind: 'cflame', m, c: new THREE.Color('#ffcf70'), ph }); return m; });
+    const f = mesh(P, sphG(0.02), fm, x, h + 0.135, y, { cast: false, recv: false }); f.scale.set(1, 1.9, 1); f.userData.noAO = 1;
+    const s = new THREE.Sprite(sharedM('cglow' + ph, () => glowSprite('#ffb35c', 0.42, ph, true))); s.position.set(x, h + 0.14, y); s.scale.setScalar(0.5); P.add(s);
+    const pm = sharedM('cpool' + ph, () => { const m = additive('#ffb35c'); decoTw.push({ kind: 'pool', m, base: 0.3, flick: true, ph }); return m; });
+    const p = mesh(P, geo('pool', () => new THREE.CircleGeometry(1, 40)), pm, x, h + 0.006, y, { cast: false, recv: false }); p.rotation.x = -Math.PI / 2; p.scale.setScalar(0.4); p.userData.noAO = 1;
+  }
+  // a lantern on a cord from above: a paper ball, a star or a pumpkin, lit from inside
+  function lantern(P, x, y, h, [shape, c], k) {
+    const top = WALL_H + 0.25;
+    mesh(P, cylG(0.006, 0.006, top - h, 4), M('#3b3a46', { roughness: 0.6 }), x, (top + h) / 2 + 0.1, y, { cast: false });
+    const ph = (k % 2) * 1.7, lm = sharedM('lan' + shape + c + ph, () => { const m = new THREE.MeshStandardMaterial({ color: shape === 'pumpkin' ? '#f28c28' : shape === 'star' ? '#ffd36b' : '#fff6ec', emissive: c, emissiveIntensity: 0.3, roughness: 0.85 }); decoTrash.push(m); decoTw.push({ kind: 'lantern', m, ph }); return m; });
+    const dark = M('#3b3a46', { roughness: 0.6 });
+    if (shape === 'star') { const st = mesh(P, starG(), lm, x, h, y); st.rotation.y = Math.PI / 4; st.scale.set(1.15, 1.15, 2); }
+    else if (shape === 'pumpkin') { mesh(P, pumpkinG(), lm, x, h, y).scale.setScalar(0.62); mesh(P, cylG(0.02, 0.03, 0.08, 8), M('#5a7a2e', { roughness: 0.8 }), x, h + 0.16, y); }
+    else { mesh(P, sphG(0.15), lm, x, h, y).scale.set(1, 1.2, 1); mesh(P, cylG(0.065, 0.065, 0.035, 14), dark, x, h + 0.18, y); mesh(P, cylG(0.065, 0.065, 0.035, 14), dark, x, h - 0.18, y); }
+    const s = new THREE.Sprite(sharedM('lglow' + c, () => glowSprite(c, 0.22, 0))); s.position.set(x, h, y); s.scale.setScalar(0.95); P.add(s);
+    pool(P, x, y, 1.0, c, 0.13);
+  }
+  // bulbs along the top rail of a run of glass, a little swag between the posts
+  function strand(P, a, b, h, look) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 0.4) return;
+    const n = Math.max(2, Math.round(len / 0.2)), swag = Math.max(1, Math.round(len / 0.9)), pts = look.bulbs.map(() => []);
+    for (let i = 0; i < n; i++) { const u = (i + 0.5) / n, f = (u * swag) % 1; pts[i % pts.length].push([a[0] + (b[0] - a[0]) * u, h - 0.05 - 0.07 * Math.sin(Math.PI * f), a[1] + (b[1] - a[1]) * u]); }
+    look.bulbs.forEach((c, i) => {
+      if (!pts[i].length) return;
+      many(P, sphG(0.03), glowM(c), pts[i]);
+      facing(P, pts[i], sharedM('shalo' + c + i, () => { const m = additive(c); decoTw.push({ kind: 'halo', m, ph: i * 1.7, tw: look.twinkle }); return m; }), 0.34);
+    });
+  }
+  function orb(P, x, y, c) {
+    const m = sharedM('orb' + c, () => { const q = new THREE.MeshStandardMaterial({ color: '#fffaf2', emissive: c, emissiveIntensity: 0.3, roughness: 0.4, transparent: true, opacity: 0.92 }); decoTrash.push(q); decoTw.push({ kind: 'lantern', m: q, ph: 0.6 }); return q; });
+    mesh(P, sphG(0.17), m, x, 0.17, y, { cast: false });
+    const s = new THREE.Sprite(sharedM('oglow' + c, () => glowSprite(c, 0.28, 0))); s.position.set(x, 0.22, y); s.scale.setScalar(1.0); P.add(s);
+    pool(P, x, y, 0.85, c, 0.2);
+  }
   const DECO_LOOK = {
-    xmas: { leaf: '#247a4b', bulbs: ['#ffd76a', '#ff5d6c', '#7cc8ff', '#9dff9a'], twinkle: true, wash: '#ffc27a' },
-    halloween: { leaf: '#3a2848', bulbs: ['#ff8a1f', '#a45cff', '#ff8a1f', '#9dff6a'], twinkle: true, wash: '#ff8a3a' },
-    spring: { leaf: '#8fd18a', bulbs: ['#ffe2b0', '#ffc2d4', '#fff3d6'], twinkle: false, wash: '#ffd6c4' },
+    xmas: { leaf: '#247a4b', bulbs: ['#ffd76a', '#ff5d6c', '#7cc8ff', '#9dff9a'], twinkle: true, wash: '#ffc27a', wax: '#d62839', lan: [['star', '#ffc65c']], orb: '#ffd9a0' },
+    halloween: { leaf: '#3a2848', bulbs: ['#ff8a1f', '#a45cff', '#ff8a1f', '#9dff6a'], twinkle: true, wash: '#ff8a3a', wax: '#4b2d63', lan: [['pumpkin', '#ff8a1f'], ['ball', '#a45cff']], orb: null },
+    spring: { leaf: '#8fd18a', bulbs: ['#ffe2b0', '#ffc2d4', '#fff3d6'], twinkle: false, wash: '#ffd6c4', wax: '#fff3e6', lan: [['ball', '#ff9fbf'], ['ball', '#ffd9a8']], orb: '#ffc2d4' },
   };
   function decorate() {
     decoClear(); if (!world || decoKind === 'none') return;
     const P = decoG = new THREE.Group(); world.add(P);
     const look = DECO_LOOK[decoKind], wallW = B.w, wallD = B.d;
     garland(P, [0, 0], [wallW, 0], { ...look, n: [0, 1] }); garland(P, [0, 0], [0, wallD], { ...look, n: [1, 0] });
-    if (MODE === 'room') for (const [x, y] of lampSpots) pool(P, x, y, 1.9, '#ffb466', 0.16);   // the corners of the room lit warm at night
+    if (MODE === 'room') for (const [x, y] of lampSpots) pool(P, x, y, 1.9, '#ffb466', 0.1);   // the corners of the room lit warm at night
+    // through the room: a candle on each desk, lanterns over the walkways, bulbs on the glass, a light by the bean bags
+    const room = MODE === 'room', GY = B.d;
+    const desks = room ? [...L.desks.map((_, i) => deskOf(i)), LEAD, recDesk()] : [...BL.rooms.flatMap((r) => Array.from({ length: r.cols * r.rows }, (_, i) => bdeskOf(r, i))), BL.rec];
+    desks.forEach((d, k) => candle(P, d.top.x + d.top.w - 0.2, DESK_H + 0.01, d.top.y + d.top.d - 0.2, look.wax, k));
+    const hung = room ? [[3.0, S(6.7), 2.2], [5.6, S(6.7), 2.3], [8.2, S(6.7), 2.2], [10.6, S(6.7), 2.3], [15.4, S(10.9), 2.05], [2.4, S(12.0), 2.2]]
+      : ((n) => [...Array.from({ length: n }, (_, i) => [0.6 + (i + 0.5) * (BL.XE - 0.6) / n, BL.CY, 2.25 - (i % 2) * 0.12]), [BL.XE + 2.6, BL.CY + 1.7, 2.2]])(Math.max(1, Math.round((BL.XE - 0.6) / 2.2)));
+    hung.forEach(([x, y, h], k) => lantern(P, x, y, h, look.lan[k % look.lan.length], k));
+    const glass = room ? [[[12.6, S(8.6)], [14.3, S(8.6)], 1.9], [[15.2, S(8.6)], [18, S(8.6)], 1.9], [[12.6, S(8.6)], [12.6, GY], 1.9], [[15.6, 0], [15.6, 5.2], 0.95], [[16.5, 5.2], [18, 5.2], 0.95]]
+      : BL.rooms.flatMap((r) => { const fz = r.front === 's' ? r.z1 : r.z0; return [[[r.x0 + 0.05, fz], [r.doorX - 0.55, fz], 1.9], [[r.doorX + 0.55, fz], [r.x1 - 0.05, fz], 1.9], [[r.x1, r.z0], [r.x1, r.z1], 1.9]]; });
+    glass.forEach(([a, b, h]) => strand(P, a, b, h, look));
+    const lounge = room ? [[9.35, S(10.95)], [4.05, S(12.25)]] : BL.rooms.map((r) => [r.x1 - 0.3, r.beansZ + (r.front === 's' ? -0.15 : 0.15)]);
+    lounge.forEach(([x, y]) => (look.orb ? orb(P, x, y, look.orb) : pumpkin(P, x - 0.1, y - 0.1, 0.6)));
     // the big piece: by the break area in the office, in the lobby in the building; a small one in every room
     const big = MODE === 'room' ? [10.1, S(11.3)] : [BL.XE + 0.55, BL.CY + 1.45], bigS = MODE === 'room' ? 1 : 0.8;
     const small = MODE === 'room' ? [[2.0, S(7.4)], [5.2, S(11.25)], [17.3, 4.6]] : BL.rooms.map((r) => [r.x0 + 0.38, r.front === 's' ? r.z1 - 0.4 : r.z0 + 0.4]);   // by each room's glass front, left of its door
@@ -1006,17 +1068,19 @@ export function createOffice(api) {
   const nightF = () => { const x = Math.min(1, Math.max(0, (day.n - 0.2) / 0.6)); return x * x * (3 - 2 * x); };
   function decoStep(t) {
     const nf = nightF(), on = decoKind !== 'none' && !!decoG;
-    bloom.enabled = on && !PX && nf > 0.04; bloom.strength = 0.2 + 0.7 * nf;
+    bloom.enabled = on && !PX && nf > 0.04; bloom.strength = 0.15 + 0.45 * nf;
     if (!on) return;
     // a candle's flicker; a bulb's twinkle (or, for the steady ones, a slow breath)
     const flick = (ph) => 0.8 + 0.2 * (0.5 * Math.sin(t * 9.1 + ph) + 0.3 * Math.sin(t * 15.7 + ph * 2) + 0.2 * Math.sin(t * 3.3 + ph));
     for (const e of decoTw) {
       const tw = e.tw === false ? 0.75 + 0.25 * Math.sin(t * 0.8 + e.ph) : 0.5 + 0.5 * Math.sin(t * 2.3 + e.ph);
       switch (e.kind) {
-        case 'bulb': e.m.emissiveIntensity = 0.7 + 0.3 * tw + nf * (1.4 + 3.4 * tw); break;
-        case 'halo': e.m.opacity = nf * (0.12 + 0.45 * tw); break;
-        case 'star': e.m.emissiveIntensity = 1 + nf * (3.2 + 0.8 * Math.sin(t * 1.6)); break;
-        case 'flame': e.m.emissiveIntensity = 1.1 + nf * 3.2 * flick(e.ph); break;
+        case 'bulb': e.m.emissiveIntensity = 0.7 + 0.3 * tw + nf * (1.0 + 2.4 * tw); break;
+        case 'halo': e.m.opacity = nf * (0.08 + 0.32 * tw); break;
+        case 'star': e.m.emissiveIntensity = 1 + nf * (2.4 + 0.6 * Math.sin(t * 1.6)); break;
+        case 'flame': e.m.emissiveIntensity = 1.1 + nf * 2.4 * flick(e.ph); break;
+        case 'cflame': e.m.color.copy(e.c).multiplyScalar(1 + nf * 1.6 * flick(e.ph)); break;
+        case 'lantern': e.m.emissiveIntensity = 0.3 + nf * (1.0 + 0.1 * Math.sin(t * 1.3 + e.ph)); break;
         case 'ghost': e.m.emissiveIntensity = 0.15 + nf * (0.55 + 0.15 * Math.sin(t * 1.2)); break;
         case 'pool': e.m.opacity = nf * e.base * (e.flick ? flick(e.ph) : 1); break;
         case 'light': e.l.intensity = nf * e.base * (e.flick ? flick(e.ph) : 0.92 + 0.08 * Math.sin(t * 2.3 + e.ph)); break;

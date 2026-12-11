@@ -137,9 +137,11 @@ app, the app's own (show or hide the window, zoom, reload, back and forward).
   a wreath, garlands of twinkling lights along the tops of the walls, Santa hats on the robots), **Halloween**
   (jack-o'-lanterns, floating ghosts, orange and purple lights, witch's hats), **Cherry blossom** (blossoming trees
   shedding petals, a flower garland, flower crowns) or **Plain**. In the building, every room gets a small one too.
-  In the evening and at night the room's own light dims and the decorations light it: the bulbs glow onto the walls and
-  twinkle, warm light pools on the floor under the tree, the jack-o'-lanterns flicker like candles and light the robots
-  near them, and bright lights bloom softly. Kept in the browser.
+  The lights are spread through the room as well: bulbs strung along the tops of the glass, a candle on every desk,
+  lanterns hung over the walkways and the corridor (stars at Christmas, pumpkins and purple ones at Halloween, pink paper
+  ones in spring) and a glowing ball by the bean bags. In the evening and at night the room's own light dims and these
+  light it: the bulbs glow and twinkle, the candles flicker on the desks, light pools on the floor under the lanterns
+  and the tree, and bright lights bloom softly. Kept in the browser.
   On the all-agents tab the office is a building: each project a glass-fronted room off one corridor (a room grows with
   its crew; past four projects a second row faces the first), its robots at their desks, a teammate's desk with a message,
   a bean bag when idle for long or done; a blue sign over each room names it (❗ when one there asks; how its crew is doing in its tooltip),
