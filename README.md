@@ -123,7 +123,13 @@ app, the app's own (show or hide the window, zoom, reload, back and forward).
   most every 20 minutes (the place once an hour), kept in memory only; offline, the sky stays clear.
   The **🕒 Live** button over the room sets them by hand instead: the time of day (dawn, morning, noon, afternoon,
   sunset, evening, night) and the weather (clear, cloudy, overcast, fog, rain, storm, snow), each on its own — **Live**
-  follows the real one again. The choice is kept in the browser; the clock on the wall keeps the real time.
+  follows the real one again — and how much rain or snow falls (light, usual, heavy), the real weather's too. The choice
+  is kept in the browser; the clock on the wall keeps the real time.
+  The **🎨** button next to it decorates the office for a season: **Christmas** (a tree with lights, a star and presents,
+  a wreath, garlands of twinkling lights along the tops of the walls, Santa hats on the robots), **Halloween**
+  (jack-o'-lanterns, floating ghosts, orange and purple lights, witch's hats), **Cherry blossom** (blossoming trees
+  shedding petals, a flower garland, flower crowns) or **Plain**. In the building, every room gets a small one too.
+  Kept in the browser.
   On the all-agents tab the office is a building: each project a glass-fronted room off one corridor (a room grows with
   its crew; past four projects a second row faces the first), its robots at their desks, a teammate's desk with a message,
   a bean bag when idle for long or done; a blue sign over each room names it (❗ when one there asks; how its crew is doing in its tooltip),

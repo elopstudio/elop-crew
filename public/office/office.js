@@ -22,9 +22,9 @@ const CSS = `
 .office .ohud.oside-t button{width:auto;padding:0 9px;display:inline-flex;align-items:center;gap:5px;font:700 12px var(--sans, inherit)}
 .office .ohud.opx-t button{width:auto;padding:0 10px;font:700 12px var(--sans, inherit)}
 .office .ohud.opx-t button[aria-pressed=true]{background:var(--accent);color:#fff}
-.office .osky{position:relative}
-.office .ohud.osky-t button{width:auto;padding:0 10px;font:700 12px var(--sans, inherit)}
-.office .ohud.osky-t button[aria-pressed=true]{background:var(--accent);color:#fff}
+.office .osky,.office .odeco{position:relative}
+.office .ohud.osky-t button,.office .ohud.odeco-t button{width:auto;padding:0 10px;font:700 12px var(--sans, inherit)}
+.office .ohud.osky-t button[aria-pressed=true],.office .ohud.odeco-t button[aria-pressed=true]{background:var(--accent);color:#fff}
 .office .oskypop{position:absolute;top:calc(100% + 6px);left:0;z-index:5;width:max-content;max-width:330px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 10px 26px var(--shadow, rgba(0,0,0,.14));font:12px var(--sans, inherit);color:var(--text)}
 .office .oskypop[hidden]{display:none}
 .office .oskypop h5{margin:0 0 6px;font-size:11px;color:var(--faint);letter-spacing:.06em;font-weight:700}
@@ -147,7 +147,10 @@ const WX = {
 // the hour and the weather can also be set by hand (the 🕒 button over the room), kept in the browser; real when not set.
 // The demo recorder's ?officeHour / ?officeWeather leave it out altogether, so a choice kept here never gets into a reel
 const SKY_H = { dawn: 5.9, morning: 8.5, noon: 12, afternoon: 15.2, sunset: 18.7, evening: 20.3, night: 23 };
-const skySet = () => { if (/[?&]office(Hour|Weather)=/.test(location.search)) return { h: null, wx: null }; try { const o = JSON.parse(localStorage.getItem('office.sky') || '{}'); return { h: SKY_H[o.h] != null ? o.h : null, wx: WX[o.wx] ? o.wx : null }; } catch (e) { return { h: null, wx: null }; } };
+// how much rain or snow falls (real or chosen): a share of the usual
+const SKY_AMT = { light: 0.35, heavy: 2.2 };
+const skySet = () => { if (/[?&]office(Hour|Weather)=/.test(location.search)) return { h: null, wx: null, amt: null }; try { const o = JSON.parse(localStorage.getItem('office.sky') || '{}'); return { h: SKY_H[o.h] != null ? o.h : null, wx: WX[o.wx] ? o.wx : null, amt: SKY_AMT[o.amt] ? o.amt : null }; } catch (e) { return { h: null, wx: null, amt: null }; } };
+const wxAmt = () => SKY_AMT[skySet().amt] || 1;
 function wxKind(w) {
   const q = new URLSearchParams(location.search).get('officeWeather'); if (WX[q]) return q;
   const m = skySet().wx; if (m) return m;
@@ -159,6 +162,8 @@ function wxKind(w) {
   if (c === 45 || c === 48) return 'fog';
   return c === 3 ? 'overcast' : c === 1 || c === 2 ? 'cloudy' : 'clear';
 }
+// the office's decorations by season (the 🎨 button over the room): the icon on the button
+const DECOS = { none: '🎨', xmas: '🎄', halloween: '🎃', spring: '🌸' };
 const FONT = '"Noto Sans KR",system-ui,"Segoe UI",sans-serif';
 const GX = 18, WALL_H = 2.8, DESK_H = 0.62, SEAT_H = 0.38, PER_ROW = 5, SPEED = 2.3;
 const COLS = [3.4, 5.8, 8.2, 10.6, 13.0, 15.2];
@@ -176,7 +181,7 @@ export function createOffice(api) {
   const t = api.t;
   const el = document.createElement('div');
   el.className = 'office';
-  el.innerHTML = '<div class="ostage"><canvas></canvas><div class="oov"></div><div class="ohudwrap"><div class="ohud"><span class="oname"></span></div><div class="ohud"><button type="button" data-z="out">−</button><span class="ozv"></span><button type="button" data-z="in">+</button></div><div class="ohud opx-t"><button type="button"></button></div><div class="osky"><div class="ohud osky-t"><button type="button" aria-haspopup="true" aria-expanded="false"></button></div><div class="oskypop" hidden></div></div><div class="oslot"></div><div class="ohud oside-t"><button type="button"></button></div></div><div class="ohint"></div></div>'
+  el.innerHTML = '<div class="ostage"><canvas></canvas><div class="oov"></div><div class="ohudwrap"><div class="ohud"><span class="oname"></span></div><div class="ohud"><button type="button" data-z="out">−</button><span class="ozv"></span><button type="button" data-z="in">+</button></div><div class="ohud opx-t"><button type="button"></button></div><div class="osky"><div class="ohud osky-t"><button type="button" aria-haspopup="true" aria-expanded="false"></button></div><div class="oskypop" hidden></div></div><div class="odeco"><div class="ohud odeco-t"><button type="button" aria-haspopup="true" aria-expanded="false"></button></div><div class="oskypop" hidden></div></div><div class="oslot"></div><div class="ohud oside-t"><button type="button"></button></div></div><div class="ohint"></div></div>'
     + '<aside class="oside"><div class="osel"></div><div class="ofeedbox"><h4></h4><div class="ofeed"></div></div></aside>';
   const stage = el.querySelector('.ostage'), canvas = el.querySelector('canvas'), ov = el.querySelector('.oov'), slot = el.querySelector('.oslot');
   const side = el.querySelector('.oside'), selBox = el.querySelector('.osel'), feedBox = el.querySelector('.ofeed');
@@ -281,16 +286,16 @@ export function createOffice(api) {
   const snowTex = wrap(tex(128, 128, (g, w, h) => { seed = 43; g.fillStyle = 'rgba(255,255,255,.92)'; for (let i = 0; i < 16; i++) { g.beginPath(); g.arc(rnd() * w, rnd() * h, 4 + rnd() * 4, 0, 7); g.fill(); } }));
   const wxMat = new THREE.MeshBasicMaterial({ map: rainTex, transparent: true, depthWrite: false, toneMapped: false });
   let wxPlanes = [], skyMats = [], flashAt = 0, flashNext = 0, hemiBase = 1;
-  const RAIN_N = 1500, SNOW_N = 1000;
-  const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RAIN_N * 6), 3));
+  const RAIN_N = 1500, SNOW_N = 1000, AMT_MAX = 2.2;
+  const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.ceil(RAIN_N * AMT_MAX) * 6), 3));
   const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: '#8c9ab3', transparent: true, opacity: 0.5, depthWrite: false }));
-  const snowGeo = new THREE.BufferGeometry(); snowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SNOW_N * 3), 3));
+  const snowGeo = new THREE.BufferGeometry(); snowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.ceil(SNOW_N * AMT_MAX) * 3), 3));
   const snowPts = new THREE.Points(snowGeo, new THREE.PointsMaterial({ map: glowTex, color: '#ffffff', size: 10, sizeAttenuation: false, transparent: true, depthWrite: false }));
   for (const o of [rainLines, snowPts]) { o.frustumCulled = false; o.visible = false; o.userData.noAO = 1; scene.add(o); }
   let drops = [];
   // where they fall: a wide box round the building, none inside it (it has walls, not a roof, but no rain indoors)
   function wxField() {
-    const n = wx.snow ? SNOW_N : wx.rain ? Math.round(RAIN_N * Math.min(1, 0.6 + 0.25 * wx.rain)) : 0;
+    const n = Math.round((wx.snow ? SNOW_N : wx.rain ? RAIN_N * Math.min(1, 0.6 + 0.25 * wx.rain) : 0) * wxAmt());
     drops = [];
     for (let i = 0; i < n; i++) {
       let x, z; do { x = -14 + Math.random() * (B.w + 28); z = -14 + Math.random() * (B.d + 28); } while (x > -0.7 && x < B.w + 0.5 && z > -0.7 && z < B.d + 0.5);
@@ -427,6 +432,7 @@ export function createOffice(api) {
   const plateOf = new Map();
   let chairsOf = [];   // {c: a chair, find: who sits in it}
   function clearWorld() {
+    decoClear();
     if (world) { scene.remove(world); world.traverse((o) => { if (o.isMesh && o.geometry && !o.geometry.userData.cached) { if (![...gcache.values()].includes(o.geometry)) o.geometry.dispose(); } }); }
     for (let i = themed.length - 1; i >= 0; i--) if (trash.includes(themed[i][0])) themed.splice(i, 1);
     for (const x of trash) x.dispose(); trash = [];
@@ -642,6 +648,7 @@ export function createOffice(api) {
     staticChip('wallbtn', [4.95, 2.52, 0.05], 'bottom', 4, () => api.board(), t('officeBoard'));
     staticChip('wallbtn', [8.7, 2.62, 0.05], 'bottom', 4, () => api.browsers(), '🌐 ' + t('officeBrowser'));
     staticChip('wallbtn', [0.05, 2.58, S(7.8)], 'bottom', 4, () => api.artifacts(), t('officeArtifacts'));
+    decorate();
     fitCamera(); wxField(); dirtyPlates = true;
   }
   // a desk: a top on two clay panels, a screen turned to the seat, a keyboard, a mug or a little plant; find: who works at it
@@ -793,7 +800,185 @@ export function createOffice(api) {
     const alert = new THREE.Sprite(mine(new THREE.SpriteMaterial({ map: alertTex, transparent: true, depthTest: false }))); alert.scale.setScalar(0.24); alert.renderOrder = 5; root.add(alert);
     root.traverse((c) => { c.userData.agent = id; });
     people.add(root);
-    return { root, rig, head, armL, armR, faceMat, book, page, mug, zs, alert, mb, md, bulbs, base: [new THREE.Color(bodyC), new THREE.Color(darkC)], dispose() { people.remove(root); for (const x of own) x.dispose(); } };
+    const r = { root, rig, head, top, armL, armR, faceMat, book, page, mug, zs, alert, mb, md, bulbs, base: [new THREE.Color(bodyC), new THREE.Color(darkC)], dispose() { robots.delete(r); people.remove(root); for (const x of own) x.dispose(); } };
+    robots.add(r); dress(r);
+    return r;
+  }
+  /* ── the decorations: a season's look over the office (the 🎨 button), kept in the browser — a tree with presents
+     and lights, garlands along the top of the walls, hats on the robots; drawn over the room as it is, nothing moves ── */
+  const robots = new Set();
+  let decoKind = (() => { try { const v = localStorage.getItem('office.deco'); return DECOS[v] ? v : 'none'; } catch (e) { return 'none'; } })();
+  let decoG = null, decoTrash = [], decoTw = [], decoAnim = [];
+  const geo = (k, f) => { if (!gcache.has(k)) gcache.set(k, f()); return gcache.get(k); };
+  const glowM = (c, k = 0.9) => M(c, { emissive: c, emissiveIntensity: k, roughness: 0.3, clearcoat: 0.8 });
+  function decoClear() {
+    if (decoG) decoG.removeFromParent();
+    for (const x of decoTrash) x.dispose(); decoTrash = []; decoTw = []; decoAnim = []; decoG = null;
+  }
+  // many of one small thing at once (leaves, bulbs, petals): one draw for all
+  function many(P, g, mat, pts, s = 1) {
+    const im = new THREE.InstancedMesh(g, mat, pts.length), o = new THREE.Object3D();
+    pts.forEach(([x, h, y], i) => { o.position.set(x, h, y); o.rotation.set(0, 0, 0); o.scale.setScalar(pts[i][3] || s); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+    im.castShadow = false; im.receiveShadow = true; P.add(im); decoTrash.push({ dispose: () => im.dispose() }); return im;
+  }
+  // a garland swagged along the top of a wall, from a to b (floor points), leaves and bulbs in turn
+  function garland(P, a, b, d) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len, swag = Math.max(1, Math.round(len / 1.3));
+    const top = WALL_H - 0.12, sag = 0.13, leaves = [], bulbs = d.bulbs.map(() => []);
+    seed = Math.round(len * 31) || 3;
+    for (let u = 0.05; u < len - 0.05; u += 0.045) {
+      const f = (u / len) * swag % 1, z = top - sag * Math.sin(Math.PI * f), x = a[0] + ux * u + d.n[0] * 0.07, y = a[1] + uy * u + d.n[1] * 0.07;
+      leaves.push([x + (rnd() - 0.5) * 0.04, z + (rnd() - 0.5) * 0.05, y + (rnd() - 0.5) * 0.04, 0.8 + rnd() * 0.5]);
+    }
+    let k = 0; for (let u = 0.2; u < len - 0.1; u += 0.24, k++) {
+      const f = (u / len) * swag % 1, z = top - sag * Math.sin(Math.PI * f) - 0.05;
+      bulbs[k % bulbs.length].push([a[0] + ux * u + d.n[0] * 0.11, z, a[1] + uy * u + d.n[1] * 0.11]);
+    }
+    many(P, sphG(0.05), M(d.leaf, { roughness: 0.75 }), leaves);
+    d.bulbs.forEach((c, i) => { if (!bulbs[i].length) return; const m = glowM(c); many(P, sphG(0.032), m, bulbs[i]); if (d.twinkle) decoTw.push([m, i * 1.7]); });
+  }
+  function xmasTree(P, x, y, s) {
+    const g = new THREE.Group(); g.position.set(x, 0, y); g.scale.setScalar(s); P.add(g);
+    mesh(g, cylG(0.72, 0.72, 0.02, 40), M('#f4f6fb', { roughness: 0.9, clearcoat: 0 }), 0, 0.01, 0, { cast: false });
+    mesh(g, cylG(0.09, 0.11, 0.35, 14), M('#7a5236', { roughness: 0.8 }), 0, 0.17, 0);
+    const tiers = [[0.78, 0.75, 0.3], [0.62, 0.66, 0.72], [0.46, 0.58, 1.1], [0.3, 0.5, 1.45]];
+    tiers.forEach(([R, H, yb], i) => mesh(g, geo('cone' + R + H, () => new THREE.ConeGeometry(R, H, 30)), M(i % 2 ? '#2f8f5b' : '#247a4b', { roughness: 0.75, clearcoat: 0.1 }), 0, yb + H / 2, 0));
+    // baubles on the tiers, the lights in a spiral round the whole tree
+    seed = 17; const BAUB = ['#e63946', '#ffcf3f', '#4d8bff', '#e8ecf4'];
+    const baubles = BAUB.map(() => []);
+    tiers.forEach(([R, H, yb]) => { for (let k = 0; k < 7; k++) { const a = rnd() * Math.PI * 2, f = 0.12 + rnd() * 0.45, r = R * (1 - f) + 0.035; baubles[k % 4].push([Math.cos(a) * r, yb + f * H, Math.sin(a) * r]); } });
+    BAUB.forEach((c, i) => many(g, sphG(0.055), M(c, { metalness: i === 1 || i === 3 ? 0.6 : 0.1, roughness: 0.22, clearcoat: 1 }), baubles[i]));
+    const LIGHT = ['#ffd76a', '#ff5d6c', '#7cc8ff', '#9dff9a'], lights = LIGHT.map(() => []);
+    for (let k = 0; k < 64; k++) { const u = k / 64, h = 0.36 + u * 1.55, r = 0.8 * (1 - u) * 0.98 + 0.03, a = u * Math.PI * 2 * 5.5; lights[k % 4].push([Math.cos(a) * r, h, Math.sin(a) * r]); }
+    LIGHT.forEach((c, i) => { const m = glowM(c, 1.2); many(g, sphG(0.026), m, lights[i]); decoTw.push([m, i * 1.3 + 0.5]); });
+    // the star, turned to the viewer
+    const sh = new THREE.Shape(); for (let k = 0; k < 10; k++) { const r = k % 2 ? 0.07 : 0.16, a = k / 10 * Math.PI * 2 + Math.PI / 2; (k ? sh.lineTo : sh.moveTo).call(sh, Math.cos(a) * r, Math.sin(a) * r); }
+    const st = mesh(g, geo('star', () => new THREE.ExtrudeGeometry(sh, { depth: 0.04, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 })), glowM('#ffd23f', 0.8), 0, 2.08, 0);
+    st.rotation.y = Math.PI / 4; decoTw.push([st.material, 0, 0.5]);
+    // presents round its foot
+    seed = 23; const GIFT = [['#e63946', '#ffe08a'], ['#2f8f5b', '#ffffff'], ['#4d8bff', '#ffcf3f'], ['#ffcf3f', '#e63946'], ['#c7a8ff', '#ffffff']];
+    GIFT.forEach(([c, rib], i) => {
+      const a = Math.PI * 0.05 + i * 0.42, r = 0.78 + (i % 2) * 0.12, w = 0.22 + rnd() * 0.12, h = 0.16 + rnd() * 0.14, px = Math.cos(a) * r, py = Math.sin(a) * r;
+      const b = new THREE.Group(); b.position.set(px, 0, py); b.rotation.y = rnd() * 1.2; g.add(b);
+      const box = M(c, { roughness: 0.45, clearcoat: 0.5 }), rb = M(rib, { roughness: 0.35, clearcoat: 0.6 });
+      mesh(b, rbox(w, h, w, 0.02), box, 0, h / 2, 0); mesh(b, rbox(w + 0.006, h + 0.006, 0.04, 0.008), rb, 0, h / 2, 0); mesh(b, rbox(0.04, h + 0.006, w + 0.006, 0.008), rb, 0, h / 2, 0);
+      [-1, 1].forEach((sd) => { const l = mesh(b, sphG(0.035), rb, sd * 0.035, h + 0.025, 0); l.scale.set(1.3, 0.7, 0.6); });
+    });
+    return g;
+  }
+  function wreath(P, x, z, y, side) {
+    const g = new THREE.Group(); if (side === 'y') { g.position.set(x, z, 0.06); } else { g.position.set(0.06, z, y); g.rotation.y = Math.PI / 2; } P.add(g);
+    seed = 9; const pts = []; for (let k = 0; k < 46; k++) { const a = k / 46 * Math.PI * 2; pts.push([Math.cos(a) * 0.24 + (rnd() - 0.5) * 0.03, Math.sin(a) * 0.24 + (rnd() - 0.5) * 0.03, (rnd() - 0.3) * 0.03, 0.9 + rnd() * 0.5]); }
+    many(g, sphG(0.06), M('#247a4b', { roughness: 0.75 }), pts);
+    many(g, sphG(0.03), M('#e63946', { roughness: 0.3, clearcoat: 1 }), [0, 1, 2, 3, 4, 5, 6].map((k) => { const a = k / 7 * Math.PI * 2 + 0.3; return [Math.cos(a) * 0.24, Math.sin(a) * 0.24, 0.06]; }));
+    const bow = M('#d62839', { roughness: 0.4, clearcoat: 0.6 });
+    [-1, 1].forEach((sd) => { const l = mesh(g, sphG(0.07), bow, sd * 0.07, -0.24, 0.05); l.scale.set(1.2, 0.7, 0.4); });
+    mesh(g, sphG(0.035), bow, 0, -0.24, 0.07);
+  }
+  // a jack-o'-lantern: a ribbed pumpkin, its face lit from inside, turned to the viewer
+  let pumpkinFace = null, pumpkinMat = null;
+  function pumpkin(P, x, y, s) {
+    const g = new THREE.Group(); g.position.set(x, 0, y); g.scale.setScalar(s); P.add(g);
+    const pg = geo('pumpkin', () => { const q = new THREE.SphereGeometry(0.28, 40, 24), v = q.attributes.position; for (let i = 0; i < v.count; i++) { const px = v.getX(i), pz = v.getZ(i), a = Math.atan2(pz, px), k = 1 - 0.07 * Math.pow(Math.abs(Math.cos(a * 4)), 0.6); v.setXYZ(i, px * k, v.getY(i) * 0.78, pz * k); } q.computeVertexNormals(); return q; });
+    mesh(g, pg, M('#f28c28', { roughness: 0.55, clearcoat: 0.35 }), 0, 0.22, 0);
+    const stem = mesh(g, cylG(0.025, 0.04, 0.1, 10), M('#5a7a2e', { roughness: 0.8 }), 0.01, 0.47, 0); stem.rotation.z = 0.25;
+    pumpkinFace ||= tex(256, 256, (c, w, h) => {
+      c.fillStyle = '#ffd35a'; c.shadowColor = '#ffb020'; c.shadowBlur = 18;
+      const tri = (p) => { c.beginPath(); p.forEach(([a, b], i) => (i ? c.lineTo(a * w, b * h) : c.moveTo(a * w, b * h))); c.closePath(); c.fill(); };
+      tri([[0.22, 0.42], [0.42, 0.42], [0.32, 0.22]]); tri([[0.58, 0.42], [0.78, 0.42], [0.68, 0.22]]); tri([[0.45, 0.55], [0.55, 0.55], [0.5, 0.47]]);
+      tri([[0.18, 0.62], [0.3, 0.7], [0.38, 0.64], [0.5, 0.74], [0.62, 0.64], [0.7, 0.7], [0.82, 0.62], [0.72, 0.84], [0.28, 0.84]]);
+    });
+    pumpkinMat ||= new THREE.MeshStandardMaterial({ map: pumpkinFace, transparent: true, emissive: '#ffffff', emissiveMap: pumpkinFace, emissiveIntensity: 1.1, roughness: 1, depthWrite: false });
+    const f = mesh(g, geo('pface', () => new THREE.PlaneGeometry(0.42, 0.42)), pumpkinMat, 0.19, 0.22, 0.19, { cast: false, recv: false });
+    f.rotation.y = Math.PI / 4; f.userData.noAO = 1; if (!decoTw.some(([m]) => m === pumpkinMat)) decoTw.push([pumpkinMat, 0, 0.35]);
+    return g;
+  }
+  function ghost(P, x, y, h, ph) {
+    const g = new THREE.Group(); g.position.set(x, h, y); g.rotation.y = Math.PI / 4; g.scale.setScalar(1.45); P.add(g);
+    const wm = M('#f7f8ff', { roughness: 0.5, clearcoat: 0.3, transparent: true, opacity: 0.9, emissive: '#c8d2ff', emissiveIntensity: 0.15, side: THREE.DoubleSide });
+    mesh(g, sphG(0.22), wm, 0, 0.22, 0); mesh(g, geo('ghostskirt', () => new THREE.CylinderGeometry(0.22, 0.3, 0.32, 24, 1, true)), wm, 0, 0.06, 0);
+    const eye = M('#22202b', { roughness: 0.4 }); [-1, 1].forEach((sd) => { const e = mesh(g, sphG(0.035), eye, sd * 0.075, 0.27, 0.2, { cast: false }); e.scale.set(1, 1.4, 0.5); });
+    const o = mesh(g, sphG(0.03), eye, 0, 0.18, 0.21, { cast: false }); o.scale.set(1, 1.3, 0.5);
+    decoAnim.push((t) => { g.position.y = h + Math.sin(t * 1.4 + ph) * 0.08; g.rotation.z = Math.sin(t * 0.9 + ph) * 0.08; });
+  }
+  // a cherry tree in a pot, its petals drifting down round it
+  function blossom(P, x, y, s, fall = true) {
+    const g = new THREE.Group(); g.position.set(x, 0, y); g.scale.setScalar(s); P.add(g);
+    mesh(g, cylG(0.26, 0.2, 0.4, 24), M('#e9e2d6', { roughness: 0.6 }), 0, 0.2, 0); mesh(g, cylG(0.24, 0.24, 0.02, 24), M('#6b4f3a'), 0, 0.4, 0);
+    const bark = M('#7a5640', { roughness: 0.85 });
+    mesh(g, cylG(0.05, 0.07, 0.8, 10), bark, 0, 0.8, 0);
+    [[0.6, 0.5], [-0.5, 2.6], [0.45, 4.4]].forEach(([tilt, ay]) => { const b = mesh(g, cylG(0.025, 0.04, 0.5, 8), bark, 0, 1.25, 0); b.rotation.set(0, ay, tilt); b.position.x = -Math.sin(tilt) * 0.2 * Math.cos(ay); b.position.z = Math.sin(tilt) * 0.2 * Math.sin(ay); });
+    seed = Math.round(x * 7 + y * 13) || 5; const PINK = ['#ffc2d4', '#ffd9e4', '#ff9fbf', '#fff0f4'], cl = PINK.map(() => []);
+    for (let k = 0; k < 26; k++) { const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 0.55; cl[k % 4].push([Math.cos(a) * r, 1.35 + (rnd() - 0.4) * 0.45 * (1 - r * 0.8), Math.sin(a) * r, 0.75 + rnd() * 0.6]); }
+    PINK.forEach((c, i) => many(g, sphG(0.17), M(c, { roughness: 0.85, sheen: 0.6, sheenColor: new THREE.Color('#ffffff') }), cl[i]));
+    if (!fall) return g;
+    const N = 18, petals = Array.from({ length: N }, () => ({ a: rnd() * Math.PI * 2, r: 0.15 + rnd() * 0.75, ph: rnd(), sp: 0.12 + rnd() * 0.1, sw: rnd() * 6 }));
+    const im = many(g, geo('petal', () => new THREE.CircleGeometry(0.035, 6)), M('#ffb3c8', { roughness: 0.8, side: THREE.DoubleSide }), petals.map(() => [0, 0, 0]));
+    const o = new THREE.Object3D();
+    decoAnim.push((t) => {
+      petals.forEach((p, i) => { const k = (t * p.sp + p.ph) % 1, h = 1.3 * (1 - k); o.position.set(Math.cos(p.a + k * 1.5) * p.r + Math.sin(t + p.sw) * 0.06, Math.max(0.03, h), Math.sin(p.a + k * 1.5) * p.r); o.rotation.set(t * 2 + p.sw, t * 1.3, 0); o.scale.setScalar(h < 0.05 ? 1 - Math.min(1, (k - 0.97) * 30) : 1); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+      im.instanceMatrix.needsUpdate = true;
+    });
+    return g;
+  }
+  const DECO_LOOK = {
+    xmas: { leaf: '#247a4b', bulbs: ['#ffd76a', '#ff5d6c', '#7cc8ff', '#9dff9a'], twinkle: true },
+    halloween: { leaf: '#3a2848', bulbs: ['#ff8a1f', '#a45cff', '#ff8a1f', '#9dff6a'], twinkle: true },
+    spring: { leaf: '#8fd18a', bulbs: ['#ffb3c8', '#ffffff', '#ffe27a'], twinkle: false },
+  };
+  function decorate() {
+    decoClear(); if (!world || decoKind === 'none') return;
+    const P = decoG = new THREE.Group(); world.add(P);
+    const look = DECO_LOOK[decoKind], wallW = B.w, wallD = B.d;
+    garland(P, [0, 0], [wallW, 0], { ...look, n: [0, 1] }); garland(P, [0, 0], [0, wallD], { ...look, n: [1, 0] });
+    // the big piece: by the break area in the office, in the lobby in the building; a small one in every room
+    const big = MODE === 'room' ? [10.1, S(11.3)] : [BL.XE + 0.55, BL.CY + 1.45], bigS = MODE === 'room' ? 1 : 0.8;
+    const small = MODE === 'room' ? [[2.0, S(7.4)], [5.2, S(11.25)], [17.3, 4.6]] : BL.rooms.map((r) => [r.x0 + 0.38, r.front === 's' ? r.z1 - 0.4 : r.z0 + 0.4]);   // by each room's glass front, left of its door
+    if (decoKind === 'xmas') {
+      xmasTree(P, ...big, bigS);
+      if (MODE === 'room') wreath(P, 0, 1.75, S(9.75), 'x'); else wreath(P, 0, 1.7, BL.CY, 'x');   // over the pantry; at the corridor's end
+      if (MODE === 'bldg') small.forEach(([x, y]) => xmasTree(P, x, y, 0.4));
+    } else if (decoKind === 'halloween') {
+      pumpkin(P, ...big, 1.8 * bigS); pumpkin(P, big[0] + 0.7 * bigS, big[1] + 0.3, 1.15 * bigS); pumpkin(P, big[0] - 0.45 * bigS, big[1] + 0.6, 0.9 * bigS);
+      small.forEach(([x, y]) => pumpkin(P, x, y, 1.0));
+      (MODE === 'room' ? [[6.0, S(9.6), 1.7], [13.8, S(7.4), 2.0], [2.6, 3.0, 1.9]] : BL.rooms.slice(0, 4).map((r) => [(r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 1.9])).forEach(([x, y, h], i) => ghost(P, x, y, h, i * 2.1));
+    } else if (decoKind === 'spring') {
+      blossom(P, ...big, 1.15 * bigS);
+      small.forEach(([x, y]) => blossom(P, x, y, MODE === 'room' ? 0.75 : 0.45, MODE === 'room'));
+    }
+  }
+  // the robots' hats: a Santa hat, a witch's hat, a crown of flowers (the antenna steps aside under the first two)
+  function dress(r) {
+    if (r.hat) { r.hat.removeFromParent(); r.hat = null; }
+    r.top.visible = decoKind === 'none' || decoKind === 'spring';
+    if (decoKind === 'none') return;
+    const h = r.hat = new THREE.Group(); h.position.y = 0.5; r.head.add(h);
+    if (decoKind === 'xmas') {
+      const flop = new THREE.Group(); flop.rotation.set(-0.15, 0, -0.42); flop.position.x = 0.04; h.add(flop);
+      mesh(flop, geo('santa', () => new THREE.ConeGeometry(0.27, 0.5, 28)), M('#e63946', { roughness: 0.75, sheen: 0.5, sheenColor: new THREE.Color('#ffffff') }), 0, 0.27, 0);
+      mesh(flop, sphG(0.075), M('#ffffff', { roughness: 0.95, clearcoat: 0 }), 0, 0.53, 0);
+      const brim = mesh(h, geo('brim', () => new THREE.TorusGeometry(0.29, 0.075, 12, 32)), M('#ffffff', { roughness: 0.95, clearcoat: 0 }), 0, 0.03, 0); brim.rotation.x = Math.PI / 2; brim.scale.set(1.12, 0.92, 1);
+    } else if (decoKind === 'halloween') {
+      const tilt = new THREE.Group(); tilt.rotation.set(-0.1, 0, 0.18); h.add(tilt);
+      const dark = M('#2d2340', { roughness: 0.7 });
+      mesh(tilt, cylG(0.46, 0.46, 0.025, 36), dark, 0, 0.015, 0); mesh(tilt, geo('witch', () => new THREE.ConeGeometry(0.25, 0.52, 28)), dark, 0, 0.28, 0);
+      mesh(tilt, cylG(0.235, 0.25, 0.07, 28), M('#ff8a1f', { roughness: 0.5 }), 0, 0.06, 0);
+    } else {
+      const FL = ['#ff9fbf', '#ffffff', '#ffd6e2', '#ffe27a'];
+      for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; mesh(h, sphG(0.06), M(FL[k % 4], { roughness: 0.7 }), Math.cos(a) * 0.3, 0.02, Math.sin(a) * 0.24, { cast: false }); mesh(h, sphG(0.035), M('#7cc27f', { roughness: 0.7 }), Math.cos(a + 0.26) * 0.31, 0.0, Math.sin(a + 0.26) * 0.25, { cast: false }); }
+    }
+    h.traverse((c) => { c.userData.agent = r.root.userData.agent; });
+  }
+  function decoStep(t) {
+    if (!decoTw.length && !decoAnim.length) return;
+    const night = 0.75 + 0.6 * day.n;
+    for (const [m, ph, base] of decoTw) m.emissiveIntensity = (base ?? 0.25) + night * (0.55 + 0.45 * Math.sin(t * 2.3 + ph)) * (base != null ? 0.6 : 1);
+    for (const f of decoAnim) f(t);
+  }
+  function setDeco(k) {
+    decoKind = DECOS[k] ? k : 'none';
+    try { localStorage.setItem('office.deco', decoKind); } catch (e) {}
+    decorate(); for (const r of robots) dress(r); decoMenu();
   }
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.44, 48), new THREE.MeshBasicMaterial({ color: '#3a63d8', transparent: true, opacity: 0.75, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.userData.noAO = 1; ring.visible = false; scene.add(ring);
@@ -957,30 +1142,47 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
   }
   pxBtn.addEventListener('click', () => setPX(!PX));
   // the hour and the weather by hand: a menu under the ☀ button; "Live" follows the clock and the weather outside again
-  const skyBtn = el.querySelector('.osky-t button'), skyPop = el.querySelector('.oskypop');
-  const SKY_ICON = { dawn: '🌅', morning: '🌤', noon: '☀', afternoon: '☀', sunset: '🌇', evening: '🌆', night: '🌙', clear: '☀', cloudy: '⛅', overcast: '☁', fog: '🌫', rain: '🌧', storm: '⛈', snow: '❄' };
+  const skyBtn = el.querySelector('.osky-t button'), skyPop = el.querySelector('.osky .oskypop');
+  const SKY_ICON = { light: '💧', heavy: '🌊', dawn: '🌅', morning: '🌤', noon: '☀', afternoon: '☀', sunset: '🌇', evening: '🌆', night: '🌙', clear: '☀', cloudy: '⛅', overcast: '☁', fog: '🌫', rain: '🌧', storm: '⛈', snow: '❄' };
   function skyMenu() {
     const s = skySet(), chip = (grp, k, label) => `<button type="button" data-g="${grp}" data-k="${k}" aria-pressed="${String((s[grp] || '') === k)}">${k ? SKY_ICON[k] + ' ' : ''}${esc(label)}</button>`;
     skyPop.innerHTML = `<h5>${esc(t('officeSkyHour'))}</h5><div>${chip('h', '', t('officeSkyLive'))}${Object.keys(SKY_H).map((k) => chip('h', k, t('officeSkyH_' + k))).join('')}</div>`
-      + `<h5>${esc(t('officeSkyWx'))}</h5><div>${chip('wx', '', t('officeSkyLive'))}${Object.keys(WX).map((k) => chip('wx', k, t('officeSkyW_' + k))).join('')}</div>`;
-    const manual = !!(s.h || s.wx);
+      + `<h5>${esc(t('officeSkyWx'))}</h5><div>${chip('wx', '', t('officeSkyLive'))}${Object.keys(WX).map((k) => chip('wx', k, t('officeSkyW_' + k))).join('')}</div>`
+      + `<h5>${esc(t('officeSkyAmt'))}</h5><div>${chip('amt', 'light', t('officeSkyA_light'))}${chip('amt', '', t('officeSkyA_normal'))}${chip('amt', 'heavy', t('officeSkyA_heavy'))}</div>`;
+    const manual = !!(s.h || s.wx || s.amt);
     skyBtn.textContent = `${SKY_ICON[s.wx] || SKY_ICON[s.h] || '🕒'} ${manual ? t('officeSkyManual') : t('officeSkyLive')}`;
     skyBtn.title = t('officeSkyTip'); skyBtn.setAttribute('aria-pressed', String(manual));
   }
-  skyBtn.addEventListener('click', (e) => { e.stopPropagation(); skyPop.hidden = !skyPop.hidden; skyBtn.setAttribute('aria-expanded', String(!skyPop.hidden)); });
+  // the menus over the room (time and weather, decorations): one open at a time; a click outside or Esc closes it
+  const menus = [];
+  function hudMenu(btn, pop) {
+    const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+    menus.push(close);
+    btn.addEventListener('click', (e) => { e.stopPropagation(); const open = pop.hidden; for (const c of menus) c(); pop.hidden = !open; btn.setAttribute('aria-expanded', String(open)); });
+    document.addEventListener('click', (e) => { if (!pop.hidden && !e.composedPath().includes(pop)) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { e.stopPropagation(); close(); btn.focus(); } }, true);
+  }
+  hudMenu(skyBtn, skyPop);
   skyPop.addEventListener('click', (e) => {
     e.stopPropagation();
     const b = e.target.closest('button[data-g]'); if (!b) return;
     const s = skySet(); s[b.dataset.g] = b.dataset.k || null;
     try { localStorage.setItem('office.sky', JSON.stringify(s)); } catch (err) {}
-    wx = WX[wxKind(wxNow)]; applyTheme(); skyMenu();
+    wx = WX[wxKind(wxNow)]; applyTheme(); wxField(); skyMenu();
   });
-  const skyClose = () => { skyPop.hidden = true; skyBtn.setAttribute('aria-expanded', 'false'); };
-  document.addEventListener('click', (e) => { if (!skyPop.hidden && !e.composedPath().includes(skyPop)) skyClose(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !skyPop.hidden) { e.stopPropagation(); skyClose(); skyBtn.focus(); } }, true);
   // another office on the page (or another window) set it: follow
-  addEventListener('storage', (e) => { if (e.key === 'office.sky') { wx = WX[wxKind(wxNow)]; applyTheme(); skyMenu(); } });
+  addEventListener('storage', (e) => { if (e.key === 'office.sky') { wx = WX[wxKind(wxNow)]; applyTheme(); wxField(); skyMenu(); } else if (e.key === 'office.deco' && (e.newValue || 'none') !== decoKind) setDeco(e.newValue); });
   skyMenu();
+  // the decorations: a menu under the 🎨 button
+  const decoBtn = el.querySelector('.odeco-t button'), decoPop = el.querySelector('.odeco .oskypop');
+  function decoMenu() {
+    decoPop.innerHTML = `<h5>${esc(t('officeDecoTitle'))}</h5><div>${Object.keys(DECOS).map((k) => `<button type="button" data-k="${k}" aria-pressed="${String(k === decoKind)}">${DECOS[k]} ${esc(t('officeDeco_' + k))}</button>`).join('')}</div>`;
+    decoBtn.textContent = `${DECOS[decoKind]} ${t('officeDeco_' + decoKind)}`;
+    decoBtn.title = t('officeDecoTip'); decoBtn.setAttribute('aria-pressed', String(decoKind !== 'none'));
+  }
+  hudMenu(decoBtn, decoPop);
+  decoPop.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('button[data-k]'); if (b && b.dataset.k !== decoKind) setDeco(b.dataset.k); });
+  decoMenu();
   // the outline round what the pointer is over, when a click there does something
   const outline = new OutlinePass(new THREE.Vector2(1, 1), scene, camera);
   outline.edgeStrength = 6; outline.edgeThickness = 1; outline.edgeGlow = 0;
@@ -1338,6 +1540,7 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
     pbox(W, d.top.x + d.top.w - 0.05, d.top.y - 0.3, 1.0, 0.24, d.top.d + 0.6, 0.05, M('#f9f7f3', { roughness: 0.3, clearcoat: 0.5 }), 0.02);
     for (const [x, y, k] of [[GW - 0.5, 0.5, 1.1], [XE + 0.5, 0.5, 0.9], [GW - 0.5, GD - 0.6, 1]]) { pcyl(W, x, y, 0, 0.2 * k, 0.38 * k, M('pot', { roughness: 0.7 })); mesh(W, sphG(+(0.3 * k).toFixed(3)), M('leaf', { roughness: 0.7 }), x, 0.72 * k, y).scale.set(1, 1.2, 1); mesh(W, sphG(+(0.2 * k).toFixed(3)), M('leafD', { roughness: 0.7 }), x + 0.08, 1.0 * k, y - 0.05); }
     staticChip('zone', [d.seat[0] + 0.5, 0, d.top.y + d.top.d + 0.75], 'center-hide', 5, null, t('officeReception'));
+    decorate();
     fitCamera(); wxField(); dirtyPlates = true;
   }
   // the page hands in every project on every poll, for the building
@@ -1700,7 +1903,9 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
     hemi.intensity = hemiBase = day.hemi[0] * (0.8 + 0.2 * wx.sun); hemi.color.set(day.hemi[1]); hemi.groundColor.set(day.hemi[2]); sun.intensity = day.sun[0] * wx.sun; sun.color.set(wx.grey > 0.5 ? mixC(day.sun[1], '#dfe6f0', 0.5) : day.sun[1]); scene.environmentIntensity = day.env;
     sunAt();
     scene.traverse((o) => { if (o.material?.userData?.beam) { o.material.opacity = day.beam[0] * wx.beam; o.material.color.set(day.beam[1]); } });
-    wxMat.map = wx.snow ? snowTex : rainTex; wxMat.opacity = wx.snow ? 0.95 : Math.min(1, 0.55 + 0.3 * (wx.rain || 0)); wxMat.needsUpdate = true;
+    const amt = wxAmt(), dense = amt > 1 ? 1.7 : 1;
+    rainTex.repeat.set(dense, 0.5 * dense); snowTex.repeat.set(dense, dense);
+    wxMat.map = wx.snow ? snowTex : rainTex; wxMat.opacity = (wx.snow ? 0.95 : Math.min(1, 0.55 + 0.3 * (wx.rain || 0))) * Math.min(1, 0.3 + 0.7 * amt); wxMat.needsUpdate = true;
     for (const m of wxPlanes) m.visible = !!(wx.rain || wx.snow);
     for (const m of skyMats) m.color.setScalar(1);
     rainLines.material.color.set(mixC('#7d8ba5', '#a6b5d4', day.n));
@@ -1744,7 +1949,7 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
     const dt = Math.min(0.05, (now - last) / 1000), t = now / 1000; last = now;
     const sec = Math.floor(Date.now() / 1000); if (sec !== clockSec) { clockSec = sec; const d = new Date(), h = clockHour(); d.setHours(Math.floor(h), Math.floor(h % 1 * 60)); drawClock(d); }
     if (glide) glideStep(now);
-    wxStep(dt, t);
+    wxStep(dt, t); decoStep(t);
     if (wx.rain) { rainTex.offset.y += dt * 2.4 * wx.rain; rainTex.offset.x += dt * 0.5; }
     if (wx.snow) { snowTex.offset.y += dt * 0.22; snowTex.offset.x = Math.sin(t * 0.7) * 0.06; }
     if (wx.flash) {
