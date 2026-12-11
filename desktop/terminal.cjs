@@ -225,25 +225,42 @@ function flush() {
 }
 
 /* ── the tabs as the panel shows them: each a group of split panes ── */
-let layout = []           // [{ ids, dir: 'row' | 'column', sizes, pinned }]
+let layout = []           // [{ ids, dir: 'row' | 'column', sizes, cuts, inner, pinned }]
+// A tab's panes stand in lanes along its direction, each lane one pane or a few the other way: cuts says how many are in
+// each lane (none: one each), sizes each lane's share, inner each pane's share of its lane
+const nums = (a) => (Array.isArray(a) ? a.map(Number).filter((n) => n > 0) : [])
+const cutsOf = (g) => (Array.isArray(g.cuts) && g.cuts.length && g.cuts.every((c) => Number.isInteger(c) && c > 0) && g.cuts.reduce((a, b) => a + b, 0) === g.ids.length ? g.cuts.slice() : g.ids.map(() => 1))
 function setLayout(groups) {
   if (!Array.isArray(groups)) return
   layout = groups.filter((g) => g && Array.isArray(g.ids)).map((g) => ({
     ids: g.ids.filter((id) => terms.has(id)), dir: g.dir === 'column' ? 'column' : 'row',
-    sizes: Array.isArray(g.sizes) ? g.sizes.map(Number).filter((n) => n > 0) : [], pinned: !!g.pinned,
+    sizes: nums(g.sizes), cuts: Array.isArray(g.cuts) ? g.cuts.map(Number) : [], inner: nums(g.inner), pinned: !!g.pinned,
   })).filter((g) => g.ids.length)
   save()
 }
 // a new shell put beside another, in the same tab (dir: 'row' beside it, 'column' under it), for a panel that has not
-// drawn it yet to find it there; false when that tab cannot take it (four panes, or split the other way)
+// drawn it yet to find it there — the way its tab goes, a lane of its own after that one's; the other way, in that one's
+// lane; false when that tab cannot take it (four panes)
 function placeBeside(id, beside, dir) {
   const all = groupsNow()
   const g = all.find((x) => x.ids.includes(beside))
-  if (!g || !terms.has(id) || g.ids.includes(id) || g.ids.length >= 4 || (g.ids.length > 1 && g.dir !== dir)) return false
-  const i = g.ids.indexOf(beside)
-  g.ids.splice(i + 1, 0, id)
-  g.dir = dir
-  if (g.sizes.length === g.ids.length - 1 && g.sizes[i]) { const half = g.sizes[i] / 2; g.sizes[i] = half; g.sizes.splice(i + 1, 0, half) } else g.sizes = []
+  if (!g || !terms.has(id) || g.ids.includes(id) || g.ids.length >= 4) return false
+  const n = g.ids.length, cuts = cutsOf(g), i = g.ids.indexOf(beside)
+  const sizes = g.sizes.length === cuts.length ? g.sizes.slice() : cuts.map(() => 1)
+  const inner = Array.isArray(g.inner) && g.inner.length === n ? g.inner.slice() : g.ids.map(() => 1)
+  let lane = 0, start = 0
+  while (start + cuts[lane] <= i) start += cuts[lane++]
+  if (n === 1) g.dir = dir
+  if (dir === g.dir) {
+    const at = start + cuts[lane], half = sizes[lane] / 2
+    g.ids.splice(at, 0, id); inner.splice(at, 0, 1)
+    cuts.splice(lane + 1, 0, 1); sizes[lane] = half; sizes.splice(lane + 1, 0, half)
+  } else {
+    const half = inner[i] / 2
+    g.ids.splice(i + 1, 0, id); inner[i] = half; inner.splice(i + 1, 0, half)
+    cuts[lane]++
+  }
+  Object.assign(g, { sizes, cuts, inner })
   layout = all.filter((x) => x === g || !x.ids.includes(id))
   save()
   return true
@@ -252,7 +269,7 @@ function placeBeside(id, beside, dir) {
 function groupsNow() {
   const placed = new Set(layout.flatMap((g) => g.ids))
   return [...layout.map((g) => ({ ...g, ids: g.ids.filter((id) => terms.has(id)) })).filter((g) => g.ids.length),
-    ...[...terms.keys()].filter((id) => !placed.has(id)).map((id) => ({ ids: [id], dir: 'row', sizes: [], pinned: false }))]
+    ...[...terms.keys()].filter((id) => !placed.has(id)).map((id) => ({ ids: [id], dir: 'row', sizes: [], cuts: [], inner: [], pinned: false }))]
 }
 
 /* ── kept across restarts ── */
@@ -273,6 +290,8 @@ function save() {
   if (!keepFile) return
   const tabs = groupsNow().map((g) => ({
     dir: g.dir, sizes: g.sizes, pinned: g.pinned,
+    // the lanes (a shell gone since, so they no longer add up: a lane each)
+    cuts: cutsOf(g), inner: Array.isArray(g.inner) && g.inner.length === g.ids.length ? g.inner : [],
     panes: g.ids.map((id) => terms.get(id)).map(({ hid, shell, title, cwd, dir, buf, claude }) => ({ hid, shell, title, cwd: dir || cwd, buf: buf.slice(-SAVED), ...(claude ? { claude } : {}) })),
   }))
   // the last run's tabs the panel has not taken yet go with them
@@ -294,7 +313,7 @@ function readTabs() {
   else { try { kept = JSON.parse(fs.readFileSync(keepFile, 'utf8')) } catch {} }
   const tabs = Array.isArray(kept) ? kept.map((x) => ({ pinned: !!x?.pinned, dir: 'row', panes: [x] })) : Array.isArray(kept?.tabs) ? kept.tabs : []
   const out = tabs.filter((g) => g && Array.isArray(g.panes) && g.panes.length).slice(0, 12)
-    .map((g) => ({ dir: g.dir === 'column' ? 'column' : 'row', sizes: Array.isArray(g.sizes) ? g.sizes : [], pinned: !!g.pinned, panes: g.panes.filter((p) => p && typeof p === 'object').slice(0, 4) }))
+    .map((g) => ({ dir: g.dir === 'column' ? 'column' : 'row', sizes: Array.isArray(g.sizes) ? g.sizes : [], cuts: Array.isArray(g.cuts) ? g.cuts : [], inner: Array.isArray(g.inner) ? g.inner : [], pinned: !!g.pinned, panes: g.panes.filter((p) => p && typeof p === 'object').slice(0, 4) }))
     .filter((g) => g.panes.length)
   // A pane's history file goes when its pane is closed, so one left with no pane in the file is a tab that was lost
   // (the file broken by a reset): brought back as a tab of its own, its ↑ history with it — its output is gone

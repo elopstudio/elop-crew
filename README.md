@@ -69,12 +69,15 @@ app, the app's own (show or hide the window, zoom, reload, back and forward).
   **Ctrl + Shift + ← / →** on a focused tab); the all-agents view follows the same order, and it is saved as `order` in
   `config.json`.
 - **Side by side.** Drag a tab (all agents too) onto the page: on its left or right edge it opens beside what is shown —
-  two offices at once, say ELOP Crew on the left and works on the right — and onto the middle of a pane it is shown
-  there; up to four panes. Drag a pane's head to move it (onto the middle of another, the two swap), the line between
-  two to size them (double-click: as wide again), **×** to close it; with one left, the page is as before. A tab clicked
-  shows in the pane in use (the one last clicked, outlined); the others shown are marked in the tab bar. Each pane is
-  the page itself without the header and tabs, drawn from the same poll; the panes, their order and widths are kept in
-  the browser.
+  two offices at once, say ELOP Crew on the left and works on the right — on its top or bottom edge above or below it,
+  and onto the middle of a pane it is shown there; up to four panes, in columns of one pane or a few stacked (two
+  side by side with the right one split in two, say). Drag a pane's head to move it (to an edge of another, beside,
+  above or below it; onto its middle, the two swap), the lines between to size them (double-click: as big again),
+  **×** to close it; with one left, the page is as before. A tab of the split clicked makes its pane the one in use
+  (outlined); another tab clicked shows alone, as in a browser — the split is kept, its tabs stay marked in the tab
+  bar, and one of them (or Back) brings it back. Each pane is the page itself without the header and tabs, drawn
+  from the same poll and streaming over the page's own connection (a browser keeps six to a server: a pane's office
+  could be left loading); the panes, their places and sizes are kept in the browser.
 - **Long conversations.** A card's 🧠 (the conversation's size) turns amber from 300k tokens: every step an agent takes reads all of it again, which is most of what agents cost. The agent's dialog says so above the message box; for a monitor agent with **Run /compact**, which shortens it so the next turns cost less, and for a VS Code session it says to type /compact there.
 - **How full the context is.** Beside the send button, as in VS Code, a ring and a percentage show how much of its model's context the conversation fills (1M tokens, or 200k for Haiku; for a monitor agent, what claude itself reports), with the tokens on hover. It turns amber from 300k and red past 80%, and follows the conversation as it grows — and as it shrinks: once compacted (here or in VS Code) it shows the shortened size at once, and the notice above the message box goes. A click opens a small card with the numbers and, for a monitor agent, **Run /compact** to shorten the conversation (a VS Code session is told to type /compact there).
 - **The monitor's own messages are notes, not bubbles.** What the monitor tells an agent by itself — carry on after a restart, after logging in again or once the usage limit has reset, or the assistant's nudge — shows in the conversation as a faint one-line note ("↻ The monitor restarted and told it to carry on"), not as a message from you. What the assistant tells an agent shows the same way, in full, framed as the assistant's ("🤖 The assistant told it: …").
@@ -705,8 +708,9 @@ itself. So a new PC needs only **Claude Code**, installed and signed in.
   press **F2** to name it, drag it (or **Ctrl + Shift + PgUp / PgDn**) to move it, **Ctrl + PgUp / PgDn** to go to the next one;
   right-click for pin (kept on the left, no × — closed only from its menu), duplicate (same shell and folder), clear,
   close the others or those to the right (pinned ones stay). **Split** a tab (the split button, **Ctrl + Shift + 5**, or its
-  menu: right or down) into up to four panes, each its own shell in the folder of the one split; drag the line between
-  them to resize, **Alt + arrows** to go from one to the next, × on a pane to close it.
+  menu: right or down) into up to four panes, each its own shell in the folder of the one split — both ways in one tab
+  too (split right, then a pane split down: a stack beside a pane, or a grid of four); drag the lines between them to
+  resize, **Alt + arrows** to go to the pane that way, × on a pane to close it.
   The keyboard button at the top right of the panel lists its keys. The keys of Windows Terminal work too: **Ctrl + Shift + W** closes the pane (the tab with its last), **Ctrl + Shift + T**
   a new tab, **Ctrl + Shift + D** duplicates it, **Alt + Shift + = / -** splits right / down, **Alt + Shift + arrows** makes
   the pane bigger or smaller, **Ctrl + Shift + Z** shows it alone (and back), **Ctrl + Tab** / **Ctrl + Shift + Tab** and

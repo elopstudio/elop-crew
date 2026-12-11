@@ -80,6 +80,10 @@ body[data-dock="left"] #side{order:0;border-right:1px solid var(--line)}
 .group{position:absolute;inset:0;display:flex}
 .group.column{flex-direction:column}
 .group[hidden]{display:none}
+/* a lane: a pane, or a few the other way (stacked in a tab of panes side by side, side by side in one of stacked) */
+.lane{position:relative;display:flex;min-width:0;min-height:0}
+.lane.column{flex-direction:column}
+.lane[hidden]{display:none}
 .pane{position:relative;min-width:0;min-height:0;flex:1 1 0}
 .pane .xt{position:absolute;inset:4px 0 0 10px}
 .split{flex:none;position:relative;background:var(--line);z-index:1}
@@ -183,7 +187,28 @@ dark.addEventListener('change', () => { for (const x of terms.values()) x.term.o
 
 /* ── tabs of shells: each tab a group of one to four panes ── */
 const terms = new Map()    // shell id → pane { id, term, fit, view, g, shell, name, title, cwd } (title: a name given to it)
-const groups = new Map()   // tab id → { gid, tab, box, panes, dir: 'row' | 'column', sizes, pinned, focus }
+const groups = new Map()   // tab id → { gid, tab, box, lanes, panes, dir: 'row' | 'column', pinned, focus }
+// A tab's panes stand in lanes along its direction (side by side for 'row', stacked for 'column'), each lane one pane or a
+// few the other way — a pane split down in a tab split right, say: lanes [{ size, panes, inner }] (inner: each pane's share
+// of its lane); panes: all of them in order, lane by lane
+const cross = (d) => (d === 'row' ? 'column' : 'row')
+const laneOf = (g, x) => g.lanes.find((l) => l.panes.includes(x))
+function flat(g) {
+  g.lanes = g.lanes.filter((l) => l.panes.length)
+  // one lane of several: turned, each a lane of its own
+  if (g.lanes.length === 1 && g.lanes[0].panes.length > 1) { const l = g.lanes[0]; g.dir = cross(g.dir); g.lanes = l.panes.map((x, i) => ({ size: l.inner[i] || 1, panes: [x], inner: [1] })) }
+  g.panes = g.lanes.flatMap((l) => l.panes)
+}
+// the panes as kept (cuts: how many in each lane; sizes: each lane's share; inner: each pane's in its lane), else a lane each
+function shape(g, l) {
+  const n = g.panes.length
+  const cuts = Array.isArray(l.cuts) && l.cuts.length && l.cuts.every((c) => Number.isInteger(c) && c > 0) && l.cuts.reduce((a, b) => a + b, 0) === n ? l.cuts : g.panes.map(() => 1)
+  const sizes = Array.isArray(l.sizes) && l.sizes.length === cuts.length ? l.sizes.map(Number) : []
+  const inner = Array.isArray(l.inner) && l.inner.length === n ? l.inner.map(Number) : []
+  let k = 0
+  g.lanes = cuts.map((c, i) => { const panes = g.panes.slice(k, k + c), lane = { size: sizes[i] > 0 ? sizes[i] : 1, panes, inner: panes.map((_, j) => (inner[k + j] > 0 ? inner[k + j] : 1)) }; k += c; return lane })
+  flat(g)
+}
 let active = null, nextG = 1
 const base = (p) => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
 const PIN = '<svg class="pin" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.5h4M7 1.5v4.2L4.5 8.5h7L9 5.7V1.5M8 8.5v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -206,7 +231,7 @@ const tabsInOrder = () => [...$('tabs').children].map((n) => groups.get(Number(n
 function sync() {
   const all = tabsInOrder()
   $('tabs').append(...all.filter((g) => g.pinned).map((g) => g.tab), ...all.filter((g) => !g.pinned).map((g) => g.tab))
-  api.layout(tabsInOrder().map((g) => ({ ids: g.panes.map((x) => x.id), dir: g.dir, sizes: g.sizes, pinned: !!g.pinned })))
+  api.layout(tabsInOrder().map((g) => ({ ids: g.panes.map((x) => x.id), dir: g.dir, sizes: g.lanes.map((l) => l.size), cuts: g.lanes.map((l) => l.panes.length), inner: g.lanes.flatMap((l) => l.inner), pinned: !!g.pinned })))
 }
 
 function newGroup(o = {}) {
@@ -219,7 +244,7 @@ function newGroup(o = {}) {
   tab.dataset.gid = gid
   tab.innerHTML = '<button class="go" type="button"></button><button class="x" type="button">×</button>'
   $('tabs').append(tab)
-  const g = { gid, tab, box, panes: [], dir: o.dir === 'column' ? 'column' : 'row', sizes: [], pinned: !!o.pinned, focus: null }
+  const g = { gid, tab, box, lanes: [], panes: [], dir: o.dir === 'column' ? 'column' : 'row', pinned: !!o.pinned, focus: null }
   groups.set(gid, g)
   const go = tab.querySelector('.go')
   go.addEventListener('click', () => select(gid))
@@ -231,8 +256,9 @@ function newGroup(o = {}) {
   drags(g)
   return g
 }
-// a shell in a pane of the tab, after the pane at index `after` (else at the end)
-function addPane(g, info, buf, after) {
+// a shell in a pane of the tab: split from the pane `near` (dir 'row' beside it, 'column' under it), taking half of it;
+// else a lane of its own at the end
+function addPane(g, info, buf, near, dir) {
   const view = document.createElement('div')
   view.className = 'pane'
   view.innerHTML = '<div class="xt"></div><button class="px" type="button">×</button>'
@@ -247,10 +273,14 @@ function addPane(g, info, buf, after) {
   term.loadAddon(fit)
   const x = { ...info, term, fit, view, g }
   terms.set(info.id, x)
-  const at = after == null ? g.panes.length : after + 1
-  g.panes.splice(at, 0, x)
-  // a split pane takes half of the one it came from
-  if (after != null && g.sizes[after]) { const half = g.sizes[after] / 2; g.sizes[after] = half; g.sizes.splice(at, 0, half) } else g.sizes.splice(at, 0, 1)
+  const l = near && laneOf(g, near)
+  if (!l) g.lanes.push({ size: 1, panes: [x], inner: [1] })
+  else {
+    if (g.panes.length === 1) g.dir = dir
+    if (dir === g.dir) { l.size /= 2; g.lanes.splice(g.lanes.indexOf(l) + 1, 0, { size: l.size, panes: [x], inner: [1] }) }
+    else { const j = l.panes.indexOf(near); l.inner[j] = (l.inner[j] || 1) / 2; l.panes.splice(j + 1, 0, x); l.inner.splice(j + 1, 0, l.inner[j]) }
+  }
+  flat(g)
   g.focus = x
   arrange(g)
   term.open(view.querySelector('.xt'))
@@ -267,23 +297,33 @@ function addPane(g, info, buf, after) {
   if (early.has(info.id)) { term.write(early.get(info.id)); early.delete(info.id) }
   return x
 }
-// the panes in their order, a line between each two, each as wide (or tall) as its share
+// the lanes in their order and the panes in each, a line between each two, each as wide (or tall) as its share
 function arrange(g) {
   g.box.className = 'group ' + g.dir + (g.panes.length > 1 ? ' multi' : '')
   const kids = []
   if (g.zoom && !g.panes.includes(g.zoom)) g.zoom = null
-  g.panes.forEach((x, i) => {
-    if (i) { const l = splitter(g, i - 1); l.hidden = !!g.zoom; kids.push(l) }
-    x.view.style.flex = (g.sizes[i] || 1) + ' 1 0'
-    x.view.hidden = !!g.zoom && g.zoom !== x
-    kids.push(x.view)
+  g.lanes.forEach((l, i) => {
+    if (i) { const s = splitter(g, i - 1); s.hidden = !!g.zoom; kids.push(s) }
+    l.box ||= document.createElement('div')
+    l.box.className = 'lane ' + cross(g.dir)
+    l.box.style.flex = (l.size || 1) + ' 1 0'
+    l.box.hidden = !!g.zoom && !l.panes.includes(g.zoom)
+    const inside = []
+    l.panes.forEach((x, j) => {
+      if (j) { const s = splitter(g, j - 1, l); s.hidden = !!g.zoom; inside.push(s) }
+      x.view.style.flex = (l.inner[j] || 1) + ' 1 0'
+      x.view.hidden = !!g.zoom && g.zoom !== x
+      inside.push(x.view)
+    })
+    l.box.replaceChildren(...inside)
+    kids.push(l.box)
   })
   g.box.replaceChildren(...kids)
   for (const x of g.panes) x.view.classList.toggle('on', x === g.focus)
   label(g)
 }
-// the line between pane i and i + 1, dragged: their two shares change, the others stay
-function splitter(g, i) {
+// the line between lane i and i + 1 (or, given a lane, its panes i and i + 1), dragged: their two shares change, the others stay
+function splitter(g, i, lane) {
   const line = document.createElement('div')
   line.className = 'split'
   line.addEventListener('pointerdown', (e) => {
@@ -291,13 +331,15 @@ function splitter(g, i) {
     e.preventDefault()
     line.setPointerCapture(e.pointerId); line.classList.add('on')
     const move = (ev) => {
-      const a = g.panes[i]?.view.getBoundingClientRect(), b = g.panes[i + 1]?.view.getBoundingClientRect()
-      if (!a || !b) return
-      const row = g.dir === 'row', start = row ? a.left : a.top, end = row ? b.right : b.bottom
+      const els = lane ? [lane.panes[i]?.view, lane.panes[i + 1]?.view] : [g.lanes[i]?.box, g.lanes[i + 1]?.box]
+      if (!els[0] || !els[1]) return
+      const a = els[0].getBoundingClientRect(), b = els[1].getBoundingClientRect()
+      const row = (lane ? cross(g.dir) : g.dir) === 'row', start = row ? a.left : a.top, end = row ? b.right : b.bottom
       const f = Math.min(0.9, Math.max(0.1, ((row ? ev.clientX : ev.clientY) - start) / (end - start)))
-      const total = (g.sizes[i] || 1) + (g.sizes[i + 1] || 1)
-      g.sizes[i] = total * f; g.sizes[i + 1] = total - g.sizes[i]
-      g.panes[i].view.style.flex = g.sizes[i] + ' 1 0'; g.panes[i + 1].view.style.flex = g.sizes[i + 1] + ' 1 0'
+      const get = (k) => (lane ? lane.inner[k] : g.lanes[k].size) || 1
+      const put = (k, v) => { if (lane) lane.inner[k] = v; else g.lanes[k].size = v; els[k - i].style.flex = v + ' 1 0' }
+      const total = get(i) + get(i + 1)
+      put(i, total * f); put(i + 1, total * (1 - f))
     }
     const up = () => { line.classList.remove('on'); line.removeEventListener('pointermove', move); line.removeEventListener('pointerup', up); sync() }
     line.addEventListener('pointermove', move)
@@ -325,16 +367,17 @@ function select(gid) {
 }
 // a pane whose shell ended: its share goes to the one beside it; the last one gone, the tab goes
 function removePane(x) {
-  const g = x.g, i = g.panes.indexOf(x)
+  const g = x.g, i = g.panes.indexOf(x), l = laneOf(g, x)
   x.ro?.disconnect()
   x.term.dispose(); x.view.remove(); terms.delete(x.id); early.delete(x.id)
-  if (i < 0) return
-  const share = g.sizes[i] || 1
-  g.panes.splice(i, 1); g.sizes.splice(i, 1)
+  if (i < 0 || !l) return
+  const j = l.panes.indexOf(x), share = l.inner[j] || 1
+  l.panes.splice(j, 1); l.inner.splice(j, 1)
+  if (l.panes.length) { const k = Math.max(0, j - 1); l.inner[k] = (l.inner[k] || 1) + share }
+  else { const at = g.lanes.indexOf(l), by = g.lanes[at - 1] || g.lanes[at + 1]; if (by) by.size = (by.size || 1) + (l.size || 1) }
+  flat(g)
   if (g.panes.length) {
-    const j = Math.max(0, i - 1)
-    g.sizes[j] = (g.sizes[j] || 1) + share
-    if (g.focus === x) g.focus = g.panes[j]
+    if (g.focus === x) g.focus = g.panes[Math.max(0, i - 1)]
     arrange(g)
     if (active === g.gid) { for (const y of g.panes) fitNow(y); g.focus.term.focus() }
   } else {
@@ -409,15 +452,15 @@ async function openNew(o) {
 // the pane typed in, split: a new shell beside it (right) or under it (down), same shell, in the folder it is in now
 async function split(g, dir = 'row') {
   if (g) g.zoom = null
-  if (!g || g.panes.length >= MAX_PANES || (g.panes.length > 1 && g.dir !== dir)) return
+  if (!g || g.panes.length >= MAX_PANES) return
   const src = g.focus || g.panes[g.panes.length - 1]
   $('msg').textContent = ''
   try {
-    const n = g.panes.length + 1
-    const info = await api.open({ shell: src.shell, cwd: src.cwd, ...(dir === 'row' ? size(n, 1) : size(1, n)) })
-    if (terms.has(info.id)) return
-    g.dir = dir
-    const x = addPane(g, info, '', g.panes.indexOf(src))
+    // half of the pane it comes from, until it fits itself
+    const c = src.term.cols || 80, r = src.term.rows || 24
+    const info = await api.open({ shell: src.shell, cwd: src.cwd, ...(dir === 'row' ? { cols: Math.max(20, (c >> 1) - 1), rows: r } : { cols: c, rows: Math.max(4, (r >> 1) - 1) }) })
+    if (terms.has(info.id) || !groups.has(g.gid) || g.panes.length >= MAX_PANES) return
+    const x = addPane(g, info, '', g.panes.includes(src) ? src : g.panes[g.panes.length - 1], dir)
     select(g.gid); focusPane(x); sync()
   } catch (e) { failed(e) }
 }
@@ -426,13 +469,13 @@ async function dup(g) {
   const x = await openNew({ shell: src.shell, cwd: src.cwd })
   if (x) { (g.pinned ? tabsInOrder().filter((y) => y.pinned).pop().tab : g.tab).after(x.g.tab); sync() }
 }
-const canSplit = (g, dir) => g.panes.length < MAX_PANES && (g.panes.length === 1 || g.dir === dir)
+const canSplit = (g) => g.panes.length < MAX_PANES
 // a tab's menu (right-click), and what is picked in it
 function tabMenu(g, e) {
   e.preventDefault()
   const all = tabsInOrder(), i = all.indexOf(g), same = (y) => y && !!y.pinned === !!g.pinned
   api.tabMenu(g.gid, {
-    pinned: !!g.pinned, left: same(all[i - 1]), right: same(all[i + 1]), splitRight: canSplit(g, 'row'), splitDown: canSplit(g, 'column'),
+    pinned: !!g.pinned, left: same(all[i - 1]), right: same(all[i + 1]), splitRight: canSplit(g), splitDown: canSplit(g),
     others: all.some((y) => y !== g && !y.pinned), toRight: all.slice(i + 1).some((y) => !y.pinned),
   }, e.clientX, e.clientY)
 }
@@ -516,15 +559,19 @@ function termKeys(x, e) {
   }
   return groupKeys(g, e) || paneKeys(x, e)
 }
-// Alt+Shift+arrows: the pane takes a tenth more of what it and its neighbour share (→ ↓), or gives it (← ↑)
+// Alt+Shift+arrows: the pane (← →: its lane in a tab side by side, else it in its lane; ↑ ↓ the other way) takes a tenth
+// more of what it and its neighbour share (→ ↓), or gives it (← ↑)
 function grow(x, code) {
-  const g = x.g, i = g.panes.indexOf(x), n = g.panes.length
-  if (n < 2 || g.zoom) return
-  const along = g.dir === 'row' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
-  if (!along.includes(code)) return
-  const j = i + 1 < n ? i + 1 : i - 1, total = (g.sizes[i] || 1) + (g.sizes[j] || 1)
-  const f = Math.min(0.9, Math.max(0.1, (g.sizes[i] || 1) / total + (code === along[1] ? 0.1 : -0.1)))
-  g.sizes[i] = total * f; g.sizes[j] = total - g.sizes[i]
+  const g = x.g, l = laneOf(g, x)
+  if (g.panes.length < 2 || g.zoom || !l) return
+  const across = code === 'ArrowLeft' || code === 'ArrowRight', more = code === 'ArrowRight' || code === 'ArrowDown'
+  const list = across === (g.dir === 'row') ? g.lanes : l.panes, i = list.indexOf(across === (g.dir === 'row') ? l : x)
+  if (list.length < 2) return
+  const get = (k) => (list === g.lanes ? g.lanes[k].size : l.inner[k]) || 1
+  const put = (k, v) => { if (list === g.lanes) g.lanes[k].size = v; else l.inner[k] = v }
+  const j = i + 1 < list.length ? i + 1 : i - 1, total = get(i) + get(j)
+  const f = Math.min(0.9, Math.max(0.1, get(i) / total + (more ? 0.1 : -0.1)))
+  put(i, total * f); put(j, total * (1 - f))
   arrange(g); for (const y of g.panes) fitNow(y); x.term.focus(); sync()
 }
 // Ctrl+= / Ctrl+- / Ctrl+0: the text in every terminal, kept for the next time
@@ -535,13 +582,21 @@ function textSize(step) {
   try { localStorage.setItem(FONT_KEY, String(fontSize)) } catch {}
   for (const x of terms.values()) { x.term.options.fontSize = fontSize; fitNow(x) }
 }
+// Alt+arrows: the nearest pane that way (none that way: the key goes to the shell)
 function paneKeys(x, e) {
-  const g = x.g
-  if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || g.panes.length < 2) return false
-  const back = g.dir === 'row' ? 'ArrowLeft' : 'ArrowUp', fwd = g.dir === 'row' ? 'ArrowRight' : 'ArrowDown'
-  if (e.key !== back && e.key !== fwd) return false
-  const to = g.panes[g.panes.indexOf(x) + (e.key === back ? -1 : 1)]
-  if (to) focusPane(to)
+  const g = x.g, k = e.key
+  if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || g.panes.length < 2 || g.zoom || !/^Arrow(Left|Right|Up|Down)$/.test(k)) return false
+  const a = x.view.getBoundingClientRect(), cx = (a.left + a.right) / 2, cy = (a.top + a.bottom) / 2
+  let to = null, best = Infinity
+  for (const y of g.panes) {
+    if (y === x) continue
+    const b = y.view.getBoundingClientRect()
+    const that = k === 'ArrowLeft' ? b.right <= a.left + 2 : k === 'ArrowRight' ? b.left >= a.right - 2 : k === 'ArrowUp' ? b.bottom <= a.top + 2 : b.top >= a.bottom - 2
+    const d = Math.hypot((b.left + b.right) / 2 - cx, (b.top + b.bottom) / 2 - cy)
+    if (that && d < best) { best = d; to = y }
+  }
+  if (!to) return false
+  focusPane(to)
   return true
 }
 // copy with a selection, else Ctrl+C goes to the shell; paste from the app's clipboard; right-click does either.
@@ -587,9 +642,9 @@ api.onOpened((info) => {
   if (terms.has(info.id)) { select(terms.get(info.id).g.gid); return }
   // opened by an agent beside a terminal (a tab split into panes): in that one's tab, after it
   const by = info.beside != null && terms.get(info.beside), bg = by && by.g
-  if (bg && bg.panes.length < MAX_PANES && (bg.panes.length === 1 || bg.dir === info.dir)) {
-    bg.zoom = null; bg.dir = info.dir
-    addPane(bg, info, '', bg.panes.indexOf(by)); select(bg.gid); sync()
+  if (bg && bg.panes.length < MAX_PANES) {
+    bg.zoom = null
+    addPane(bg, info, '', by, info.dir === 'column' ? 'column' : 'row'); select(bg.gid); sync()
     return
   }
   const g = newGroup(); addPane(g, info); select(g.gid); sync()
@@ -657,7 +712,7 @@ const ready = api.list().then(async ({ running, layout, saved }) => {
     if (!infos.length) continue
     const g = newGroup(l)
     for (const info of infos) addPane(g, info, info.buf)
-    if (l.sizes?.length === g.panes.length) { g.sizes = l.sizes; arrange(g) }
+    shape(g, infos.length === l.ids.length ? l : {})
     g.focus = g.panes[0]; arrange(g)
   }
   for (const s of saved || []) {
@@ -670,7 +725,7 @@ const ready = api.list().then(async ({ running, layout, saved }) => {
       } catch {}
     }
     if (!g.panes.length) { g.box.remove(); g.tab.remove(); groups.delete(g.gid); continue }
-    if (s.sizes?.length === g.panes.length) g.sizes = s.sizes.map(Number)
+    shape(g, g.panes.length === n ? s : {})
     g.focus = g.panes[0]; arrange(g)
     sync()
   }
