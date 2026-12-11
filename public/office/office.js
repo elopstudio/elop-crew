@@ -22,6 +22,17 @@ const CSS = `
 .office .ohud.oside-t button{width:auto;padding:0 9px;display:inline-flex;align-items:center;gap:5px;font:700 12px var(--sans, inherit)}
 .office .ohud.opx-t button{width:auto;padding:0 10px;font:700 12px var(--sans, inherit)}
 .office .ohud.opx-t button[aria-pressed=true]{background:var(--accent);color:#fff}
+.office .osky{position:relative}
+.office .ohud.osky-t button{width:auto;padding:0 10px;font:700 12px var(--sans, inherit)}
+.office .ohud.osky-t button[aria-pressed=true]{background:var(--accent);color:#fff}
+.office .oskypop{position:absolute;top:calc(100% + 6px);left:0;z-index:5;width:max-content;max-width:330px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 10px 26px var(--shadow, rgba(0,0,0,.14));font:12px var(--sans, inherit);color:var(--text)}
+.office .oskypop[hidden]{display:none}
+.office .oskypop h5{margin:0 0 6px;font-size:11px;color:var(--faint);letter-spacing:.06em;font-weight:700}
+.office .oskypop h5+div{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}
+.office .oskypop h5+div:last-child{margin-bottom:0}
+.office .oskypop button{appearance:none;border:1px solid var(--line-strong, var(--line));background:var(--surface);color:var(--text);border-radius:999px;padding:3px 10px;font:600 12px var(--sans, inherit);cursor:pointer}
+.office .oskypop button:hover{border-color:var(--accent)}
+.office .oskypop button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 .office .ohud.oside-t svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8}
 .office .oside h4{margin:0 0 8px;font-size:11.5px;color:var(--faint);letter-spacing:.06em;font-weight:700}
 .office .ocard{border:1px solid var(--line);border-radius:12px;padding:12px;background:linear-gradient(180deg,var(--surface),var(--surface-2))}
@@ -133,8 +144,13 @@ const WX = {
   storm: { sun: 0.35, cloud: 1, grey: 0.78, beam: 0.04, rain: 1.7, flash: 1 },
   snow: { sun: 0.65, cloud: 1, grey: 0.45, beam: 0.2, snow: 1 },
 };
+// the hour and the weather can also be set by hand (the 🕒 button over the room), kept in the browser; real when not set.
+// The demo recorder's ?officeHour / ?officeWeather leave it out altogether, so a choice kept here never gets into a reel
+const SKY_H = { dawn: 5.9, morning: 8.5, noon: 12, afternoon: 15.2, sunset: 18.7, evening: 20.3, night: 23 };
+const skySet = () => { if (/[?&]office(Hour|Weather)=/.test(location.search)) return { h: null, wx: null }; try { const o = JSON.parse(localStorage.getItem('office.sky') || '{}'); return { h: SKY_H[o.h] != null ? o.h : null, wx: WX[o.wx] ? o.wx : null }; } catch (e) { return { h: null, wx: null }; } };
 function wxKind(w) {
   const q = new URLSearchParams(location.search).get('officeWeather'); if (WX[q]) return q;
+  const m = skySet().wx; if (m) return m;
   if (!w?.ok) return 'clear';
   const c = w.code;
   if (c >= 95) return 'storm';
@@ -160,7 +176,7 @@ export function createOffice(api) {
   const t = api.t;
   const el = document.createElement('div');
   el.className = 'office';
-  el.innerHTML = '<div class="ostage"><canvas></canvas><div class="oov"></div><div class="ohudwrap"><div class="ohud"><span class="oname"></span></div><div class="ohud"><button type="button" data-z="out">−</button><span class="ozv"></span><button type="button" data-z="in">+</button></div><div class="ohud opx-t"><button type="button"></button></div><div class="oslot"></div><div class="ohud oside-t"><button type="button"></button></div></div><div class="ohint"></div></div>'
+  el.innerHTML = '<div class="ostage"><canvas></canvas><div class="oov"></div><div class="ohudwrap"><div class="ohud"><span class="oname"></span></div><div class="ohud"><button type="button" data-z="out">−</button><span class="ozv"></span><button type="button" data-z="in">+</button></div><div class="ohud opx-t"><button type="button"></button></div><div class="osky"><div class="ohud osky-t"><button type="button" aria-haspopup="true" aria-expanded="false"></button></div><div class="oskypop" hidden></div></div><div class="oslot"></div><div class="ohud oside-t"><button type="button"></button></div></div><div class="ohint"></div></div>'
     + '<aside class="oside"><div class="osel"></div><div class="ofeedbox"><h4></h4><div class="ofeed"></div></div></aside>';
   const stage = el.querySelector('.ostage'), canvas = el.querySelector('canvas'), ov = el.querySelector('.oov'), slot = el.querySelector('.oslot');
   const side = el.querySelector('.oside'), selBox = el.querySelector('.osel'), feedBox = el.querySelector('.ofeed');
@@ -185,7 +201,9 @@ export function createOffice(api) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NeutralToneMapping;
   // the hour (?officeHour=18.7 shows another one), and the light it gives: each value eased between the two marks around it
-  const hourNow = () => { const q = +new URLSearchParams(location.search).get('officeHour'); if (q >= 0 && q < 24 && location.search.includes('officeHour')) return q; const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+  // the clock on the wall keeps the real time when the hour is set by hand (only the demo's ?officeHour moves it)
+  const clockHour = () => { const q = +new URLSearchParams(location.search).get('officeHour'); if (q >= 0 && q < 24 && location.search.includes('officeHour')) return q; const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+  const hourNow = () => { const m = skySet().h; return m ? SKY_H[m] : clockHour(); };
   const ca = new THREE.Color(), cb = new THREE.Color();
   const mixC = (x, y, f) => '#' + ca.set(x).lerp(cb.set(y), f).getHexString();
   function dayAt(h) {
@@ -938,6 +956,31 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
     if (!first) applyTheme();   // the dot view's own colours, or the clay room's
   }
   pxBtn.addEventListener('click', () => setPX(!PX));
+  // the hour and the weather by hand: a menu under the ☀ button; "Live" follows the clock and the weather outside again
+  const skyBtn = el.querySelector('.osky-t button'), skyPop = el.querySelector('.oskypop');
+  const SKY_ICON = { dawn: '🌅', morning: '🌤', noon: '☀', afternoon: '☀', sunset: '🌇', evening: '🌆', night: '🌙', clear: '☀', cloudy: '⛅', overcast: '☁', fog: '🌫', rain: '🌧', storm: '⛈', snow: '❄' };
+  function skyMenu() {
+    const s = skySet(), chip = (grp, k, label) => `<button type="button" data-g="${grp}" data-k="${k}" aria-pressed="${String((s[grp] || '') === k)}">${k ? SKY_ICON[k] + ' ' : ''}${esc(label)}</button>`;
+    skyPop.innerHTML = `<h5>${esc(t('officeSkyHour'))}</h5><div>${chip('h', '', t('officeSkyLive'))}${Object.keys(SKY_H).map((k) => chip('h', k, t('officeSkyH_' + k))).join('')}</div>`
+      + `<h5>${esc(t('officeSkyWx'))}</h5><div>${chip('wx', '', t('officeSkyLive'))}${Object.keys(WX).map((k) => chip('wx', k, t('officeSkyW_' + k))).join('')}</div>`;
+    const manual = !!(s.h || s.wx);
+    skyBtn.textContent = `${SKY_ICON[s.wx] || SKY_ICON[s.h] || '🕒'} ${manual ? t('officeSkyManual') : t('officeSkyLive')}`;
+    skyBtn.title = t('officeSkyTip'); skyBtn.setAttribute('aria-pressed', String(manual));
+  }
+  skyBtn.addEventListener('click', (e) => { e.stopPropagation(); skyPop.hidden = !skyPop.hidden; skyBtn.setAttribute('aria-expanded', String(!skyPop.hidden)); });
+  skyPop.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const b = e.target.closest('button[data-g]'); if (!b) return;
+    const s = skySet(); s[b.dataset.g] = b.dataset.k || null;
+    try { localStorage.setItem('office.sky', JSON.stringify(s)); } catch (err) {}
+    wx = WX[wxKind(wxNow)]; applyTheme(); skyMenu();
+  });
+  const skyClose = () => { skyPop.hidden = true; skyBtn.setAttribute('aria-expanded', 'false'); };
+  document.addEventListener('click', (e) => { if (!skyPop.hidden && !e.composedPath().includes(skyPop)) skyClose(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !skyPop.hidden) { e.stopPropagation(); skyClose(); skyBtn.focus(); } }, true);
+  // another office on the page (or another window) set it: follow
+  addEventListener('storage', (e) => { if (e.key === 'office.sky') { wx = WX[wxKind(wxNow)]; applyTheme(); skyMenu(); } });
+  skyMenu();
   // the outline round what the pointer is over, when a click there does something
   const outline = new OutlinePass(new THREE.Vector2(1, 1), scene, camera);
   outline.edgeStrength = 6; outline.edgeThickness = 1; outline.edgeGlow = 0;
@@ -1699,7 +1742,7 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
   function frame(now) {
     if (!el.isConnected || document.hidden) { running = false; return; }
     const dt = Math.min(0.05, (now - last) / 1000), t = now / 1000; last = now;
-    const sec = Math.floor(Date.now() / 1000); if (sec !== clockSec) { clockSec = sec; const d = new Date(), h = hourNow(); d.setHours(Math.floor(h), Math.floor(h % 1 * 60)); drawClock(d); }
+    const sec = Math.floor(Date.now() / 1000); if (sec !== clockSec) { clockSec = sec; const d = new Date(), h = clockHour(); d.setHours(Math.floor(h), Math.floor(h % 1 * 60)); drawClock(d); }
     if (glide) glideStep(now);
     wxStep(dt, t);
     if (wx.rain) { rainTex.offset.y += dt * 2.4 * wx.rain; rainTex.offset.x += dt * 0.5; }
