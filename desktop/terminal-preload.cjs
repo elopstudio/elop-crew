@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('monitorTerm', {
   dockMenu: (x, y) => call('dockMenu', x, y),
   dock: (side) => call('dock', side),
   onDock: (fn) => ipcRenderer.on('monitor-term-dock', (_e, d) => fn(d)),
+  // beside the page: its tabs on top or down the side
+  onTabs: (fn) => ipcRenderer.on('monitor-term-tabs', (_e, v) => fn(v)),
   copy: (text) => call('copy', text),
   paste: () => call('paste'),
   onData: (fn) => ipcRenderer.on('monitor-term-data', (_e, id, d) => fn(id, d)),

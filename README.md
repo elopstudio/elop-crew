@@ -700,7 +700,8 @@ itself. So a new PC needs only **Claude Code**, installed and signed in.
   picked on the page; **⌄** picks the shell (it becomes the default) or another project's folder. The panel's position
   button (beside the keyboard button) puts it at the bottom, or beside the page on the left or right; its inner edge
   drags it taller or wider, and the side and both sizes are kept for the next start. Beside the page, its split button
-  stacks the panes. A tab per shell: double-click it or
+  stacks the panes, and its tabs go in a column down the panel's outer side, one under another with the whole name —
+  or, chosen in the same menu, on top as at the bottom. A tab per shell: double-click it or
   press **F2** to name it, drag it (or **Ctrl + Shift + PgUp / PgDn**) to move it, **Ctrl + PgUp / PgDn** to go to the next one;
   right-click for pin (kept on the left, no × — closed only from its menu), duplicate (same shell and folder), clear,
   close the others or those to the right (pinned ones stay). **Split** a tab (the split button, **Ctrl + Shift + 5**, or its

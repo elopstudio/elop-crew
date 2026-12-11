@@ -64,7 +64,7 @@ const TEXT = {
     termCmd: '명령 프롬프트', termIn: '프로젝트 폴더에서 열기', termFailed: '셸을 시작하지 못했습니다.',
     termRename: '이름 바꾸기', termPin: '고정', termUnpin: '고정 해제', termDup: '복제 — 같은 셸·폴더로 새 터미널', termClear: '출력 지우기',
     termSplitRight: '오른쪽으로 분할', termSplitDown: '아래로 분할',
-    dockBottom: '패널을 아래에', dockLeft: '패널을 왼쪽에', dockRight: '패널을 오른쪽에',
+    dockBottom: '패널을 아래에', dockLeft: '패널을 왼쪽에', dockRight: '패널을 오른쪽에', tabsTop: '탭을 위에 (옆에 붙었을 때)', tabsSide: '탭을 옆에 세로로 (옆에 붙었을 때)',
     termLeft: '왼쪽으로 옮기기', termRight: '오른쪽으로 옮기기', termClose: '탭 닫기', termCloseOthers: '다른 탭 닫기 (고정 탭은 남김)', termCloseRight: '오른쪽 탭 닫기 (고정 탭은 남김)',
     hooksAgain: 'Claude Code hook을 이 앱 기준으로 다시 설치할까요?', hooksUpdate: '모니터 hook을 새 버전으로 갱신할까요?', hooksAsk: 'Claude Code에 모니터 hook을 설치할까요?',
     hooksWhy: (file) => '승인·질문에 답하기, 권한 모드 표시, 에이전트에게 메시지 보내기, 리더에게 팀원 알려 주기에 필요합니다.\n' + file + ' 의 모니터 항목만 추가·교체하고, 다른 설정은 그대로 둡니다 (백업: settings.json.before-agent-monitor).\n',
@@ -93,7 +93,7 @@ const TEXT = {
     termCmd: 'Command Prompt', termIn: 'Open in a project folder', termFailed: 'Could not start the shell.',
     termRename: 'Rename', termPin: 'Pin', termUnpin: 'Unpin', termDup: 'Duplicate — a new terminal, same shell and folder', termClear: 'Clear the output',
     termSplitRight: 'Split right', termSplitDown: 'Split down',
-    dockBottom: 'Panel at the bottom', dockLeft: 'Panel on the left', dockRight: 'Panel on the right',
+    dockBottom: 'Panel at the bottom', dockLeft: 'Panel on the left', dockRight: 'Panel on the right', tabsTop: 'Tabs on top (beside the page)', tabsSide: 'Tabs down the side (beside the page)',
     termLeft: 'Move left', termRight: 'Move right', termClose: 'Close the tab', termCloseOthers: 'Close the others (pinned stay)', termCloseRight: 'Close those to the right (pinned stay)',
     hooksAgain: 'Reinstall the Claude Code hooks for this app?', hooksUpdate: 'Update the monitor hooks to the new version?', hooksAsk: 'Install the monitor hooks in Claude Code?',
     hooksWhy: (file) => 'They let you answer approvals and questions, show permission modes, send messages to agents, and tell leaders who is on their team.\nOnly the monitor\'s entries in ' + file + ' are added or replaced; every other setting stays as it is (backup: settings.json.before-agent-monitor).\n',
@@ -339,12 +339,20 @@ function setDock(d) {
   if (term && !term.webContents.isDestroyed()) term.webContents.send('monitor-term-dock', d)
   layout()
 }
-// where the panel goes: a menu under the button at x, y (in the panel)
+// beside the page, its tabs on top (as at the bottom) or in a column down its outer side
+const termTabs = () => (readSettings().termTabs === 'top' ? 'top' : 'side')
+function setTabs(v) {
+  if (v !== 'top' && v !== 'side') return
+  if (termTabs() !== v) writeSettings({ ...readSettings(), termTabs: v })
+  if (term && !term.webContents.isDestroyed()) term.webContents.send('monitor-term-tabs', v)
+}
+// where the panel goes: a menu under the button at x, y (in the panel); and, beside the page, where its tabs go
 function dockMenu(x, y) {
   if (!term || !win) return
   const item = (d, key) => ({ label: t(key), type: 'radio', checked: termDock === d, click: () => setDock(d) })
+  const tabs = (v, key) => ({ label: t(key), type: 'radio', checked: termTabs() === v, enabled: termDock !== 'bottom', click: () => setTabs(v) })
   const b = term.getBounds()
-  Menu.buildFromTemplate([item('bottom', 'dockBottom'), item('left', 'dockLeft'), item('right', 'dockRight')])
+  Menu.buildFromTemplate([item('bottom', 'dockBottom'), item('left', 'dockLeft'), item('right', 'dockRight'), { type: 'separator' }, tabs('top', 'tabsTop'), tabs('side', 'tabsSide')])
     .popup({ window: win, x: Math.round(b.x + x), y: Math.round(b.y + y) })
 }
 terminals.onSend((event, ...a) => { if (term) term.webContents.send('monitor-term-' + event, ...a) })
@@ -361,9 +369,9 @@ function toggleTerminal(show = !termOpen) {
     term.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0f1116' : '#ffffff')
     win.contentView.addChildView(term)
     const wc = term.webContents
-    wc.loadFile(path.join(__dirname, 'terminal.html'), { query: { platform: process.platform, lang, dock: termDock } })
+    wc.loadFile(path.join(__dirname, 'terminal.html'), { query: { platform: process.platform, lang, dock: termDock, tabs: termTabs() } })
     // the side it sits on now (the view drawn again after the memory check keeps the query it was first loaded with)
-    wc.on('did-finish-load', () => { wc.send('monitor-term-dock', termDock); if (termOpen && term) wc.send('monitor-term-shown') })
+    wc.on('did-finish-load', () => { wc.send('monitor-term-dock', termDock); wc.send('monitor-term-tabs', termTabs()); if (termOpen && term) wc.send('monitor-term-shown') })
     wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' } })
     wc.on('will-navigate', (e) => e.preventDefault())
     termKeys(wc)
