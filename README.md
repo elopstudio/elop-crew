@@ -710,7 +710,8 @@ itself. So a new PC needs only **Claude Code**, installed and signed in.
   close the others or those to the right (pinned ones stay). **Split** a tab (the split button, **Ctrl + Shift + 5**, or its
   menu: right or down) into up to four panes, each its own shell in the folder of the one split — both ways in one tab
   too (split right, then a pane split down: a stack beside a pane, or a grid of four); drag the lines between them to
-  resize, **Alt + arrows** to go to the pane that way, × on a pane to close it.
+  resize, **Alt + arrows** to go to the pane that way, × on a pane to close it. **Turn the panes** (its menu, or
+  **Alt + Shift + R**) puts panes side by side one above another and back, as a narrow panel beside the page wants.
   The keyboard button at the top right of the panel lists its keys. The keys of Windows Terminal work too: **Ctrl + Shift + W** closes the pane (the tab with its last), **Ctrl + Shift + T**
   a new tab, **Ctrl + Shift + D** duplicates it, **Alt + Shift + = / -** splits right / down, **Alt + Shift + arrows** makes
   the pane bigger or smaller, **Ctrl + Shift + Z** shows it alone (and back), **Ctrl + Tab** / **Ctrl + Shift + Tab** and

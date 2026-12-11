@@ -212,7 +212,7 @@ export function createClaudeDriver({ root, configPath, modDirs, langRule, panels
       return
     }
     // /clear: a new conversation in the same process; its id comes with the next init
-    if (o.type === 'conversation_reset') { emit(a, { kind: 'note', text: 'a new conversation — the earlier one stays on disk' }); return }
+    if (o.type === 'conversation_reset') { emit(a, { kind: 'note', text: 'a new conversation; the earlier one stays on disk' }); return }
     if (o.type === 'assistant' && !o.parent_tool_use_id && Array.isArray(o.message?.content)) {
       for (const c of o.message.content) {
         if (c?.type === 'tool_use') {

@@ -1697,7 +1697,7 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
     for (const r of BL.rooms) {
       const c = r.p.counts || {}, ask = (r.p.sessions || []).some((x) => approvals.has(x.name));
       const html = `<b>${esc(api.projName(r.p))}</b>${ask ? '<span class="ask">❗</span>' : ''}<span class="go">›</span>`;
-      const tip = t('officeEnter') + ' — ' + [c.working && '▶ ' + c.working, c.waiting && '○ ' + c.waiting, c.resting && '– ' + c.resting].filter(Boolean).join('  ');
+      const tip = t('officeEnter') + ' · ' + [c.working && '▶ ' + c.working, c.waiting && '○ ' + c.waiting, c.resting && '– ' + c.resting].filter(Boolean).join('  ');
       if (r.chip && r.chip.html !== html + tip) { r.chip.html = html + tip; r.chip.el.innerHTML = html; r.chip.el.title = tip; }
     }
     dirtyPlates = true;
@@ -1732,7 +1732,7 @@ const CAM_DIR = new THREE.Vector3(1, 0.92, 1).normalize(), CAM_CLAY = CAM_DIR.cl
     if (!a) { if (sideKey !== '-') { sideKey = '-'; selBox.innerHTML = `<h4>${esc(t('officeSelected'))}</h4><div class="ocard"><div class="role">${esc(t('officePickHint'))}</div></div>`; } return; }
     const s = a.s, ask = approvals.get(a.name), st = stateOf(a);
     const badge = { asking: ['b-ask', '❗ ' + t('asking')], working: ['b-run', '▶ ' + t('working')], waiting: ['b-wait', '○ ' + t('waiting')] }[st] || ['b-rest', '– ' + t('resting')];
-    const now = ask ? String(ask.what || ask.code || ask.tool || '').split('\n')[0] : s.state === 'working' && s.activity ? (ICON[s.activity.kind] || '•') + ' ' + api.actText(s.activity) : '—';
+    const now = ask ? String(ask.what || ask.code || ask.tool || '').split('\n')[0] : s.state === 'working' && s.activity ? (ICON[s.activity.kind] || '•') + ' ' + api.actText(s.activity) : '-';
     const where = a.path.length ? t('officeWalking') : placeName(a, a.place);
     const ctx = s.context ? Math.min(100, Math.round(s.context / (s.ctxWindow || 1e6) * 100)) : 0;
     const key = JSON.stringify([a.name, st, ask?.id, now, where, ctx, s.today?.total, Math.floor(Date.now() / 30000), api.name(s), s.desc]);

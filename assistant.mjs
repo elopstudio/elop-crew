@@ -228,7 +228,7 @@ export function createAssistant({ agents, dataDir, state, decide, sendTo, reques
       const enter = args.enter !== false
       const shown = args.ctrl_c ? 'Ctrl+C' : text + (enter ? '  ⏎' : '')
       // the person says yes or no on the page, every time; the assistant never answers this request
-      const ok = await askPerson(caller.sessionId, { tool: 'Terminal', what: (lang?.() === 'Korean' ? '터미널에 입력: ' : 'Type into ') + `#${t.id} ${t.title || t.shell} · ${t.folder}` + (args.reason ? ' — ' + String(args.reason).slice(0, 120) : ''), code: shown })
+      const ok = await askPerson(caller.sessionId, { tool: 'Terminal', what: (lang?.() === 'Korean' ? '터미널에 입력: ' : 'Type into ') + `#${t.id} ${t.title || t.shell} · ${t.folder}` + (args.reason ? ' · ' + String(args.reason).slice(0, 120) : ''), code: shown })
       if (!ok) return 'The person did not allow it (denied, or no answer in 10 minutes). Nothing was typed.'
       if (!T.type(t.id, args.ctrl_c ? '\x03' : text + (enter ? '\r' : ''))) return `${label} has closed; nothing was typed.`
       await new Promise((r) => setTimeout(r, 2500))
@@ -270,7 +270,7 @@ export function createAssistant({ agents, dataDir, state, decide, sendTo, reques
     const shown = opens.map((o) => (o.after == null ? head(o) + '\n' : '') + '  ' + (o.title ? '[' + o.title + '] ' : '') + (o.cwd || '~') + (o.command ? '\n    > ' + o.command : '')).join('\n')
     if (shown.length > 1200) return 'Too much to show the person at once: open fewer terminals, or shorter commands.'
     const tabs = new Set(opens.filter((o) => o.beside == null).map((o) => o.tab)).size
-    const what = (ko ? `터미널 ${opens.length}개${tabs ? ` (새 탭 ${tabs}개)` : ''}` : `${opens.length} terminal${opens.length > 1 ? 's' : ''}${tabs ? ` (${tabs} new tab${tabs > 1 ? 's' : ''})` : ''}`) + (args.reason ? ' — ' + String(args.reason).slice(0, 120) : '')
+    const what = (ko ? `터미널 ${opens.length}개${tabs ? ` (새 탭 ${tabs}개)` : ''}` : `${opens.length} terminal${opens.length > 1 ? 's' : ''}${tabs ? ` (${tabs} new tab${tabs > 1 ? 's' : ''})` : ''}`) + (args.reason ? ' · ' + String(args.reason).slice(0, 120) : '')
     const ok = await askPerson(caller.sessionId, { tool: 'Terminal', what, code: shown })
     if (!ok) return 'The person did not allow it (denied, or no answer in 10 minutes). Nothing was opened.'
     const opened = []
@@ -346,13 +346,13 @@ export function createAssistant({ agents, dataDir, state, decide, sendTo, reques
         const reason = String(args.reason || '').trim().slice(0, 300)
         // a no is the person's: the request stays waiting for them, with the assistant's reason and an alert
         if (decision === 'deny') {
-          agents.noteTo('assistant', { kind: 'notice', level: 'warn', alert: true, text: `${lang?.() === 'Korean' ? '거절 추천 — 직접 답해 주세요' : 'Recommend denying — your answer'} · ${a.nickKo || a.nick || a.session}: ${a.tool}${a.what ? ' — ' + a.what : ''}${reason ? ' · ' + reason : ''}` })
+          agents.noteTo('assistant', { kind: 'notice', level: 'warn', alert: true, text: `${lang?.() === 'Korean' ? '거절 추천, 직접 답해 주세요' : 'Recommend denying, your answer'} · ${a.nickKo || a.nick || a.session}: ${a.tool}${a.what ? ': ' + a.what : ''}${reason ? ' · ' + reason : ''}` })
           notifyPages()
           return 'Not denied: denying is the person\'s. It stays waiting for them, and they have been alerted with your reason.'
         }
         if (!decide(a.id, decision)) return 'It could not be answered (gone just now?).'
         // the person sees every answer given for them, with why
-        agents.noteTo('assistant', { kind: 'notice', level: decision === 'allow' ? 'info' : 'warn', text: `${decision === 'allow' ? '✓' : '✕'} ${a.nickKo || a.nick || a.session}: ${a.tool}${a.what ? ' — ' + a.what : ''}${reason ? ' · ' + reason : ''}`, act: decision })
+        agents.noteTo('assistant', { kind: 'notice', level: decision === 'allow' ? 'info' : 'warn', text: `${decision === 'allow' ? '✓' : '✕'} ${a.nickKo || a.nick || a.session}: ${a.tool}${a.what ? ': ' + a.what : ''}${reason ? ' · ' + reason : ''}`, act: decision })
         notifyPages()
         return `${decision === 'allow' ? 'Allowed' : 'Denied'}.`
       }
@@ -398,8 +398,8 @@ export function createAssistant({ agents, dataDir, state, decide, sendTo, reques
           tell('login', 'Claude Code was logged out: agents that try to work now fail with "Not logged in" until it is logged in again')
           // the assistant cannot say it itself (it needs the login too): the monitor puts it in the chat, with an alert
           if (o.login) agents.noteTo('assistant', { kind: 'notice', level: 'warn', alert: true, text: lang?.() === 'Korean'
-            ? 'Claude Code 로그인이 풀렸습니다. 다시 로그인할 때까지 에이전트가 일을 하지 못합니다 — 메뉴의 계정에서 로그인하거나 터미널에서 claude auth login. 모니터 에이전트는 로그인되면 스스로 이어 갑니다.'
-            : 'Claude Code is logged out. Agents cannot work until it is logged in again — log in from Account in the menu, or run claude auth login in a terminal. Monitor agents carry on by themselves once it is back.' })
+            ? 'Claude Code 로그인이 풀렸습니다. 다시 로그인할 때까지 에이전트가 일을 하지 못합니다. 메뉴의 계정에서 로그인하거나 터미널에서 claude auth login. 모니터 에이전트는 로그인되면 스스로 이어 갑니다.'
+            : 'Claude Code is logged out. Agents cannot work until it is logged in again. Log in from Account in the menu, or run claude auth login in a terminal. Monitor agents carry on by themselves once it is back.' })
           notifyPages()
         }
         else if (!loginNow.loggedIn && l.loggedIn) tell('login', 'Claude Code is logged in again' + (lastWho && l.who && l.who !== lastWho ? ', as another account than before' : '') + '; monitor agents that were waiting for it carry on by themselves')
@@ -457,8 +457,8 @@ export function createAssistant({ agents, dataDir, state, decide, sendTo, reques
       tell('usage', 'Stopped at the Claude usage limit (they carry on by themselves ' + (at ? 'after it resets at ' + at : 'once it has reset') + '): ' + limited.map((s) => who(s) + ' (' + s.project + ')').join(', '))
       // the assistant is held by the same limit and cannot say it: the monitor puts it in the chat
       if (o.usage) agents.noteTo('assistant', { kind: 'notice', level: 'warn', alert: true, text: lang?.() === 'Korean'
-        ? 'Claude 사용량 한도에 걸렸습니다' + (at ? ' — ' + at + '에 풀리면' : ' — 풀리면') + ' 멈춘 에이전트가 스스로 이어 갑니다: ' + names
-        : 'The Claude usage limit is reached' + (at ? ' — once it resets at ' + at + ',' : ' — once it resets,') + ' the stopped agents carry on by themselves: ' + names })
+        ? 'Claude 사용량 한도에 걸렸습니다' + (at ? '. ' + at + '에 풀리면' : '. 풀리면') + ' 멈춘 에이전트가 스스로 이어 갑니다: ' + names
+        : 'The Claude usage limit is reached' + (at ? '. Once it resets at ' + at + ',' : '. Once it resets,') + ' the stopped agents carry on by themselves: ' + names })
       notifyPages()
     }
     if (held.length) tell('login', 'Stopped and waiting for the Claude Code login (they carry on by themselves once it is back): ' + held.join(', '))

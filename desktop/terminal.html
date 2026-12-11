@@ -123,20 +123,20 @@ const TEXT = {
   ko: {
     keys: '단축키', keysTitle: '터미널 단축키',
     kPanel: '패널 보이기·숨기기', kNew: '새 탭', kClose: '창 닫기 (마지막 창이면 탭까지)', kDup: '탭 복제 (같은 셸·폴더)', kSplitR: '오른쪽으로 분할', kSplitD: '아래로 분할',
-    kGrow: '분할 창 크게·작게', kBeside: '옆 창으로', kZoom: '이 창만 크게 보기, 다시 누르면 원래대로', kNext: '다음·이전 탭', kPg: '이전·다음 탭 (Shift 와 함께: 탭 옮기기)',
+    kGrow: '분할 창 크게·작게', kTurn: '분할 창 가로·세로 바꾸기 (나란히 선 창을 위아래로, 다시 누르면 원래대로)', kBeside: '옆 창으로', kZoom: '이 창만 크게 보기, 다시 누르면 원래대로', kNext: '다음·이전 탭', kPg: '이전·다음 탭 (Shift 와 함께: 탭 옮기기)',
     kNth: '그 번호의 탭 (9: 마지막)', kFont: '글자 크기 크게·작게·원래대로', kRename: '탭 이름 바꾸기', kCopy: '선택한 글 복사 (없으면 셸로 Ctrl+C)', kPaste: '붙여넣기', kClear: '출력 지우기',
     newTerm: '새 터미널 (Ctrl+Shift+T)', pick: '셸 고르기', split: '오른쪽으로 분할 (Ctrl+Shift+5)', splitDown: '아래로 분할 (Alt+Shift+-)', hide: '패널 숨기기 (Ctrl+`)', close: '닫기', tabs: '터미널',
-    dock: '패널 위치 — 아래·왼쪽·오른쪽',
+    dock: '패널 위치 (아래·왼쪽·오른쪽)',
     closePane: '이 창 닫기 (Ctrl+Shift+W)', panes: (n) => n + '개로 분할됨', zoomed: '한 창만 크게 보는 중 (Ctrl+Shift+Z)',
     cmd: '명령 프롬프트', failed: '셸을 시작하지 못했습니다: ', rename: '더블클릭하거나 F2 를 눌러 이름 바꾸기 · 끌어서 옮기기 · 오른쪽 클릭: 고정·분할·복제·닫기', pinned: '고정됨', renamePh: '비우면 원래 이름',
   },
   en: {
     keys: 'Shortcuts', keysTitle: 'Terminal shortcuts',
     kPanel: 'Show or hide the panel', kNew: 'A new tab', kClose: 'Close the pane (the tab, with its last)', kDup: 'Duplicate the tab (same shell and folder)', kSplitR: 'Split right', kSplitD: 'Split down',
-    kGrow: 'Make the pane bigger or smaller', kBeside: 'The pane beside', kZoom: 'Show the pane alone, and back', kNext: 'The next / previous tab', kPg: 'The previous / next tab (with Shift: move the tab)',
+    kGrow: 'Make the pane bigger or smaller', kTurn: 'Turn the panes: side by side to stacked, and back', kBeside: 'The pane beside', kZoom: 'Show the pane alone, and back', kNext: 'The next / previous tab', kPg: 'The previous / next tab (with Shift: move the tab)',
     kNth: 'That tab (9: the last)', kFont: 'Text size: bigger / smaller / as it was', kRename: 'Rename the tab', kCopy: 'Copy the selection (none: Ctrl+C goes to the shell)', kPaste: 'Paste', kClear: 'Clear the output',
     newTerm: 'New terminal (Ctrl+Shift+T)', pick: 'Pick a shell', split: 'Split right (Ctrl+Shift+5)', splitDown: 'Split down (Alt+Shift+-)', hide: 'Hide the panel (Ctrl+`)', close: 'Close', tabs: 'Terminals',
-    dock: 'Where the panel sits — bottom, left, right',
+    dock: 'Where the panel sits (bottom, left, right)',
     closePane: 'Close this pane (Ctrl+Shift+W)', panes: (n) => 'Split in ' + n, zoomed: 'One pane shown alone (Ctrl+Shift+Z)',
     cmd: 'Command Prompt', failed: 'Could not start the shell: ', rename: 'Double-click or press F2 to rename · drag to move · right-click: pin, split, duplicate, close', pinned: 'Pinned', renamePh: 'Empty for the usual name',
   },
@@ -470,12 +470,21 @@ async function dup(g) {
   if (x) { (g.pinned ? tabsInOrder().filter((y) => y.pinned).pop().tab : g.tab).after(x.g.tab); sync() }
 }
 const canSplit = (g) => g.panes.length < MAX_PANES
+// the panes turned: side by side become stacked and the other way round (a stack in a lane, beside one another), as
+// beside the page a narrow panel wants them
+function turn(g) {
+  if (!g || g.panes.length < 2) return
+  g.dir = cross(g.dir)
+  arrange(g)
+  if (active === g.gid) { for (const y of g.panes) fitNow(y); g.focus?.term.focus() }
+  sync()
+}
 // a tab's menu (right-click), and what is picked in it
 function tabMenu(g, e) {
   e.preventDefault()
   const all = tabsInOrder(), i = all.indexOf(g), same = (y) => y && !!y.pinned === !!g.pinned
   api.tabMenu(g.gid, {
-    pinned: !!g.pinned, left: same(all[i - 1]), right: same(all[i + 1]), splitRight: canSplit(g), splitDown: canSplit(g),
+    pinned: !!g.pinned, left: same(all[i - 1]), right: same(all[i + 1]), splitRight: canSplit(g), splitDown: canSplit(g), turn: g.panes.length > 1,
     others: all.some((y) => y !== g && !y.pinned), toRight: all.slice(i + 1).some((y) => !y.pinned),
   }, e.clientX, e.clientY)
 }
@@ -488,6 +497,7 @@ api.onCommand((cmd, gid) => {
   if (cmd === 'dup') dup(g)
   if (cmd === 'splitRight') split(g, 'row')
   if (cmd === 'splitDown') split(g, 'column')
+  if (cmd === 'turn') turn(g)
   if (cmd === 'left') move(g, -1)
   if (cmd === 'right') move(g, 1)
   if (cmd === 'clear' && x) clearOut(x)
@@ -553,6 +563,7 @@ function termKeys(x, e) {
     if (c === 'Equal' || c === 'NumpadAdd') { split(g, 'row'); return true }
     if (c === 'Minus' || c === 'NumpadSubtract') { split(g, 'column'); return true }
     if (/^Arrow/.test(c)) { grow(x, c); return true }
+    if (c === 'KeyR') { turn(g); return true }
   }
   if (ctrl && !e.altKey && !e.shiftKey && (c === 'Equal' || c === 'Minus' || c === 'Digit0' || c === 'NumpadAdd' || c === 'NumpadSubtract' || c === 'Numpad0')) {
     textSize(c === 'Digit0' || c === 'Numpad0' ? 0 : c === 'Equal' || c === 'NumpadAdd' ? 1 : -1); return true
@@ -668,7 +679,7 @@ $('hide').addEventListener('click', () => api.hide())
 // the keyboard button: the panel's keys, over the terminals; again, Esc or a click elsewhere closes them
 const KEYS = [
   ['Ctrl+`', 'kPanel'], ['Ctrl+Shift+T / Ctrl+Shift+`', 'kNew'], ['Ctrl+Shift+W', 'kClose'], ['Ctrl+Shift+D', 'kDup'],
-  ['Alt+Shift+= / Ctrl+Shift+5', 'kSplitR'], ['Alt+Shift+-', 'kSplitD'], ['Alt+Shift+← → ↑ ↓', 'kGrow'], ['Alt+← → ↑ ↓', 'kBeside'],
+  ['Alt+Shift+= / Ctrl+Shift+5', 'kSplitR'], ['Alt+Shift+-', 'kSplitD'], ['Alt+Shift+← → ↑ ↓', 'kGrow'], ['Alt+Shift+R', 'kTurn'], ['Alt+← → ↑ ↓', 'kBeside'],
   ['Ctrl+Shift+Z', 'kZoom'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'kNext'], ['Ctrl+PgUp / Ctrl+PgDn', 'kPg'], ['Ctrl+Alt+1…9', 'kNth'],
   ['Ctrl+= / Ctrl+- / Ctrl+0', 'kFont'], ['F2', 'kRename'], [MAC ? 'Cmd+C' : 'Ctrl+C', 'kCopy'], [MAC ? 'Cmd+V' : 'Ctrl+V / Ctrl+Shift+V', 'kPaste'],
   ...(MAC ? [['Cmd+K', 'kClear']] : []),

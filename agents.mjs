@@ -219,7 +219,7 @@ export function createAgents({ root, dataDir, mask, clip, clip2, describe, notif
     if (!a.stopping && code) emit(a, { kind: 'note', text: 'claude exited (' + code + ')' + (errTail ? ': ' + mask(clip(errTail, 300)) : '') })
     if (lost && a.sessionId) {
       a.sessionId = ''; a.newSessionId = crypto.randomUUID(); a.midTurn = false; save()
-      emit(a, { kind: 'note', text: 'its earlier conversation could not be found — the next message starts a new one' })
+      emit(a, { kind: 'note', text: 'its earlier conversation could not be found, so the next message starts a new one' })
     }
     a.stopping = false
     setState(a, 'stopped')
@@ -287,7 +287,7 @@ export function createAgents({ root, dataDir, mask, clip, clip2, describe, notif
     a.loginLost = Date.now()
     save()
     stop(a)
-    emit(a, { kind: 'note', text: 'Claude Code is not logged in — this agent carries on by itself once it is logged in again' })
+    emit(a, { kind: 'note', text: 'Claude Code is not logged in. This agent carries on by itself once it is logged in again' })
     notifyPages()
   }
   // its turn failed at the usage limit: noted with when the limit resets, to carry on then (its claude stays: the
@@ -299,7 +299,7 @@ export function createAgents({ root, dataDir, mask, clip, clip2, describe, notif
     limitSince = now; lastLimit = a.limitHit
     save()
     const at = a.limitHit.until ? new Date(a.limitHit.until).toTimeString().slice(0, 5) : ''
-    emit(a, { kind: 'note', text: 'usage limit reached — this agent carries on by itself ' + (at ? 'after it resets at ' + at : 'once it has reset (tried again in a while)') })
+    emit(a, { kind: 'note', text: 'usage limit reached. This agent carries on by itself ' + (at ? 'after it resets at ' + at : 'once it has reset (tried again in a while)') })
     notifyPages()
   }
   // is Claude Code logged in now, and when were its login files last written
@@ -355,7 +355,7 @@ export function createAgents({ root, dataDir, mask, clip, clip2, describe, notif
   function resume(a, text) {
     if (resumeQ.has(a.id)) return
     resumeQ.set(a.id, { text, at: Date.now() })
-    if (resumeQ.size > 1 || Date.now() - resumedAt < RESUME_GAP_MS) emit(a, { kind: 'note', text: 'carries on in a moment — the agents waiting to are let go one at a time, so their conversations are not all read in again at once' })
+    if (resumeQ.size > 1 || Date.now() - resumedAt < RESUME_GAP_MS) emit(a, { kind: 'note', text: 'carries on in a moment: the agents waiting to are let go one at a time, so their conversations are not all read in again at once' })
     // a moment later: the others found in the same look join the line first, and the smallest goes first
     setTimeout(resumeNext, 1000)
   }
@@ -435,7 +435,7 @@ export function createAgents({ root, dataDir, mask, clip, clip2, describe, notif
     // the conversation so far, so the dialog shows where it left off
     if (historyOf) { try { a.events = await historyOf(sessionId) } catch {} }
     markPeers(a)
-    a.events.push({ kind: 'note', text: 'taken over from VS Code — the original session is still there; close it in VS Code if you will not use it', at: Date.now() })
+    a.events.push({ kind: 'note', text: 'taken over from VS Code. The original session is still there; close it in VS Code if you will not use it', at: Date.now() })
     agents.set(id, a)
     save()
     await named()
@@ -479,7 +479,7 @@ export function createAgents({ root, dataDir, mask, clip, clip2, describe, notif
       const x = archived().find((y) => y.id === String(body.archiveId || ''))
       if (!x) return [404, {}]
       if (byAgentSession(x.sessionId)) return [409, { error: 'already open' }]
-      return adopt({ ...x, note: 'brought back from the archive — carrying on the same conversation' })
+      return adopt({ ...x, note: 'brought back from the archive, carrying on the same conversation' })
     }
     if (!a) return [404, {}]
     if (url.pathname === '/api/agents/send') {
@@ -515,10 +515,10 @@ export function createAgents({ root, dataDir, mask, clip, clip2, describe, notif
       if (typeof body.nick === 'string' || typeof body.nickKo === 'string' || body.avatar !== undefined || typeof body.desc === 'string') { save(); notifyPages(); if (!('mode' in body) && !('model' in body) && !('effort' in body) && !('compact' in body)) return [200, {}] }
       save()
       const what = 'mode ' + a.mode + (a.model ? ' · model ' + a.model : '') + (a.effort ? ' · effort ' + a.effort : '') + ' · compact at ' + windowOf(a)
-      if (!a.proc) { emit(a, { kind: 'note', text: what + ' — from the next message' }); notifyPages(); return [200, {}] }
-      if (await driverOf(a).applyLive(a, { mode: 'mode' in body, model: 'model' in body, flags: 'effort' in body || 'compact' in body })) emit(a, { kind: 'note', text: what + ' — now' })
-      else if (a.state === 'working') { a.restartAfterTurn = true; emit(a, { kind: 'note', text: what + ' — after this turn' }) }
-      else { a.respawn = true; stop(a); emit(a, { kind: 'note', text: what + ' — from the next message' }) }
+      if (!a.proc) { emit(a, { kind: 'note', text: what + ' · from the next message' }); notifyPages(); return [200, {}] }
+      if (await driverOf(a).applyLive(a, { mode: 'mode' in body, model: 'model' in body, flags: 'effort' in body || 'compact' in body })) emit(a, { kind: 'note', text: what + ' · now' })
+      else if (a.state === 'working') { a.restartAfterTurn = true; emit(a, { kind: 'note', text: what + ' · after this turn' }) }
+      else { a.respawn = true; stop(a); emit(a, { kind: 'note', text: what + ' · from the next message' }) }
       notifyPages()
       return [200, {}]
     }
@@ -534,8 +534,8 @@ export function createAgents({ root, dataDir, mask, clip, clip2, describe, notif
       a.key = projectKey(projectRoot(cwd))
       save()
       const what = 'moved to ' + a.key + ' (' + cwd + ')'
-      if (!a.proc) emit(a, { kind: 'note', text: what + ' — from the next message' })
-      else if (a.state === 'working') { a.restartAfterTurn = true; emit(a, { kind: 'note', text: what + ' — after this turn' }) }
+      if (!a.proc) emit(a, { kind: 'note', text: what + ' · from the next message' })
+      else if (a.state === 'working') { a.restartAfterTurn = true; emit(a, { kind: 'note', text: what + ' · after this turn' }) }
       else { a.respawn = true; stop(a); emit(a, { kind: 'note', text: what }) }
       notifyPages()
       return [200, { key: a.key }]

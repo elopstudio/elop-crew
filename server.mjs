@@ -1063,7 +1063,7 @@ function decide(id, answer, pick, extra) {
     p.done(decision({ behavior: 'allow', updatedInput: { ...p.input, answers } }), 'answered on the page')
   }
   else if (answer === 'deny') p.done(decision({ behavior: 'deny', message: 'Denied from the agent monitor' }), 'denied on the page')
-  else if (answer === 'stop') p.done(decision({ behavior: 'deny', message: 'Denied from the agent monitor — stopped to wait for the user', interrupt: true }), 'denied and stopped on the page')
+  else if (answer === 'stop') p.done(decision({ behavior: 'deny', message: 'Denied from the agent monitor. Stopped to wait for the user', interrupt: true }), 'denied and stopped on the page')
   else { handBack(p.sessionId); p.done({}, 'sent back to VS Code') }   // "answer in VS Code" — the normal prompt appears right away
   return true
 }
@@ -1499,7 +1499,7 @@ function parseMcp(text) {
     try { where = /^https?:\/\//.test(target) ? new URL(target).host : path.basename(target.split(/\s+/)[0] || '') } catch {}
     // why it fails, without the JSON around it: "HTTP 404 — No MCP endpoint was found at the URL provided."
     const http = /HTTP (\d{3})/.exec(said)?.[1], told = /"message"\s*:\s*"([^"]{3,200})"/.exec(said)?.[1]
-    const why = state === 'ok' ? '' : told ? (http ? 'HTTP ' + http + ' — ' : '') + told : said.replace(/^Failed to connect\s*[—-]?\s*/i, '')
+    const why = state === 'ok' ? '' : told ? (http ? 'HTTP ' + http + ': ' : '') + told : said.replace(/^Failed to connect\s*[—-]?\s*/i, '')
     out.push({ name: clip(claudeAi ? name.slice(10) : name, 60), claudeAi, where: clip(where, 60), state, why: mask(clip(why, 160)) })
   }
   return out
@@ -1807,7 +1807,7 @@ const cleanBoard = (b) => {
   b.decisions = (Array.isArray(b.decisions) ? b.decisions : []).filter(isTask)
   return b
 }
-const withAnswer = (t, answer) => { t.detail = clip((t.detail ? t.detail + ' — ' : '') + 'The person answered what blocked it: ' + answer, 2500) }
+const withAnswer = (t, answer) => { t.detail = clip((t.detail ? t.detail + ' · ' : '') + 'The person answered what blocked it: ' + answer, 2500) }
 // the marker among the last lines, also when written **bold** or in `code`
 const lastLine = (text, re) => { const m = String(text || '').replace(/[*`]/g, '').trimEnd().split('\n').slice(-3).join('\n').match(re); return m ? (m[1] || '').trim() || true : null }
 const BLOCKED_RE = /^\s*TASK BLOCKED:?\s*(.*)$/m, DONE_RE = /^\s*(TASK DONE)\s*\.?\s*$/m
@@ -1870,7 +1870,7 @@ async function boardTurnEnded(sessionId) {
       const ask = (why) => {
         Object.assign(cur, { status: 'blocked', note: mask(clip(why, 300)) })
         const order = Math.max(0, ...b.decisions.map((d) => Number(d.order) || 0)) + 1
-        b.decisions.push({ title: clip(cur.title + (cur.note ? ' — ' + cur.note : ''), 400), status: 'open', order, task: cur.title, session: cur.session, at: now })
+        b.decisions.push({ title: clip(cur.title + (cur.note ? ': ' + cur.note : ''), 400), status: 'open', order, task: cur.title, session: cur.session, at: now })
         cloud.notify({ kind: 'question', agent: { name: s.name, managed: !!s.managed }, title: s.nickKo || s.nick || s.short, tool: 'board' })
       }
       const said = saidFor(cur)

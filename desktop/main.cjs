@@ -62,8 +62,8 @@ const TEXT = {
   ko: {
     tryName: 'ELOP Crew (테스트)', install: '설치', later: '나중에',
     termCmd: '명령 프롬프트', termIn: '프로젝트 폴더에서 열기', termFailed: '셸을 시작하지 못했습니다.',
-    termRename: '이름 바꾸기', termPin: '고정', termUnpin: '고정 해제', termDup: '복제 — 같은 셸·폴더로 새 터미널', termClear: '출력 지우기',
-    termSplitRight: '오른쪽으로 분할', termSplitDown: '아래로 분할',
+    termRename: '이름 바꾸기', termPin: '고정', termUnpin: '고정 해제', termDup: '복제 (같은 셸·폴더로 새 터미널)', termClear: '출력 지우기',
+    termSplitRight: '오른쪽으로 분할', termSplitDown: '아래로 분할', termTurn: '가로·세로 바꾸기',
     dockBottom: '패널을 아래에', dockLeft: '패널을 왼쪽에', dockRight: '패널을 오른쪽에', tabsTop: '탭을 위에 (옆에 붙었을 때)', tabsSide: '탭을 옆에 세로로 (옆에 붙었을 때)',
     termLeft: '왼쪽으로 옮기기', termRight: '오른쪽으로 옮기기', termClose: '탭 닫기', termCloseOthers: '다른 탭 닫기 (고정 탭은 남김)', termCloseRight: '오른쪽 탭 닫기 (고정 탭은 남김)',
     hooksAgain: 'Claude Code hook을 이 앱 기준으로 다시 설치할까요?', hooksUpdate: '모니터 hook을 새 버전으로 갱신할까요?', hooksAsk: 'Claude Code에 모니터 hook을 설치할까요?',
@@ -79,7 +79,7 @@ const TEXT = {
     stalled: (who) => who + ' 멈춘 듯합니다', stalledHow: (m) => m + '분째 아무 활동이 없습니다',
     limSession: '현재 세션 (5시간)', limWeekAll: '주간 · 전체 모델', limWeekScoped: '주간 · ',
     min: (n) => n + '분', hours: (n) => n + '시간', days: (n) => n + '일', resets: (left) => left + ' 후 초기화',
-    usage: (p, name) => 'Claude 사용량 ' + p + '% — ' + name,
+    usage: (p, name) => 'Claude 사용량 ' + p + '% · ' + name,
     updOut: (v) => 'ELOP Crew ' + v + ' 나옴', updOutHow: '누르면 받는 곳을 엽니다.',
     updGot: (v) => 'ELOP Crew ' + v + ' 받음', updGotHow: '트레이 메뉴나 설정에서 다시 시작하면 바로 적용됩니다. 앱을 끌 때도 적용됩니다.',
     settingsTitle: 'ELOP Crew 설정', dataTitle: '데이터 폴더 (config.json, boards/)',
@@ -91,8 +91,8 @@ const TEXT = {
   en: {
     tryName: 'ELOP Crew (test)', install: 'Install', later: 'Later',
     termCmd: 'Command Prompt', termIn: 'Open in a project folder', termFailed: 'Could not start the shell.',
-    termRename: 'Rename', termPin: 'Pin', termUnpin: 'Unpin', termDup: 'Duplicate — a new terminal, same shell and folder', termClear: 'Clear the output',
-    termSplitRight: 'Split right', termSplitDown: 'Split down',
+    termRename: 'Rename', termPin: 'Pin', termUnpin: 'Unpin', termDup: 'Duplicate (a new terminal, same shell and folder)', termClear: 'Clear the output',
+    termSplitRight: 'Split right', termSplitDown: 'Split down', termTurn: 'Turn the panes (side by side, stacked)',
     dockBottom: 'Panel at the bottom', dockLeft: 'Panel on the left', dockRight: 'Panel on the right', tabsTop: 'Tabs on top (beside the page)', tabsSide: 'Tabs down the side (beside the page)',
     termLeft: 'Move left', termRight: 'Move right', termClose: 'Close the tab', termCloseOthers: 'Close the others (pinned stay)', termCloseRight: 'Close those to the right (pinned stay)',
     hooksAgain: 'Reinstall the Claude Code hooks for this app?', hooksUpdate: 'Update the monitor hooks to the new version?', hooksAsk: 'Install the monitor hooks in Claude Code?',
@@ -108,7 +108,7 @@ const TEXT = {
     stalled: (who) => who + ' seems to be stuck', stalledHow: (m) => 'No activity for ' + m + ' min',
     limSession: 'Current session (5 hours)', limWeekAll: 'Weekly · all models', limWeekScoped: 'Weekly · ',
     min: (n) => n + ' min', hours: (n) => n + (n === 1 ? ' hour' : ' hours'), days: (n) => n + (n === 1 ? ' day' : ' days'), resets: (left) => 'Resets in ' + left,
-    usage: (p, name) => 'Claude usage ' + p + '% — ' + name,
+    usage: (p, name) => 'Claude usage ' + p + '% · ' + name,
     updOut: (v) => 'ELOP Crew ' + v + ' is out', updOutHow: 'Click to open the download page.',
     updGot: (v) => 'ELOP Crew ' + v + ' downloaded', updGotHow: 'Restart from the tray menu or the settings to apply it now; otherwise it applies when you quit the app.',
     settingsTitle: 'ELOP Crew Settings', dataTitle: 'Data folder (config.json, boards/)',
@@ -422,6 +422,7 @@ function tabMenu(id, s, x, y) {
     { type: 'separator' },
     { label: t('termSplitRight'), accelerator: 'Ctrl+Shift+5', registerAccelerator: false, enabled: !!s.splitRight, click: run('splitRight') },
     { label: t('termSplitDown'), enabled: !!s.splitDown, click: run('splitDown') },
+    { label: t('termTurn'), accelerator: 'Alt+Shift+R', registerAccelerator: false, enabled: !!s.turn, click: run('turn') },
     { type: 'separator' },
     { label: t('termLeft'), accelerator: 'Ctrl+Shift+PageUp', registerAccelerator: false, enabled: !!s.left, click: run('left') },
     { label: t('termRight'), accelerator: 'Ctrl+Shift+PageDown', registerAccelerator: false, enabled: !!s.right, click: run('right') },
@@ -648,7 +649,7 @@ function watch(data) {
   if (fresh.length && !focused()) {
     if (MAC) { if (app.dock) app.dock.bounce('informational') }
     else if (win) { try { win.flashFrame(true) } catch {} }
-    for (const a of fresh.slice(0, 3)) notify((a.questions ? t('question') : a.plan ? t('plan') : t('approval')) + ' · ' + who(a), [a.tool, a.what].filter(Boolean).join(' — ') || t('waits'))
+    for (const a of fresh.slice(0, 3)) notify((a.questions ? t('question') : a.plan ? t('plan') : t('approval')) + ' · ' + who(a), [a.tool, a.what].filter(Boolean).join(': ') || t('waits'))
   }
   // an agent that starts to look stuck: once, until it moves again
   const sessions = (data.projects || []).flatMap((p) => p.sessions || [])
