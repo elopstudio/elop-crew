@@ -1883,6 +1883,8 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
     };
   })() : ownMux;
   if (!PANE) window.__crewMux = mux;
+  // what the assistant is doing, for the offices in the panes (as JSON: the outer page's objects are not a pane's own)
+  if (!PANE) window.__crewAssist = () => JSON.stringify({ exists: assist.exists, state: assist.state, act: assist.act || null });
   function stopSub(h) { if (h?.subES) { h.subES.close(); h.subES = null; } }
   function stopStream(h) { if (!h) return; if (h.es) { h.es.close(); h.es = null; } if (h.ctl) liveCtls.delete(h.ctl); h.ctl = null; clearInterval(h.tick); h.tick = null; stopSub(h); }
   // the shared dialog (an account, a list, the history) shows something else or closes: its own timer stops
@@ -5959,7 +5961,8 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
           browsers: () => showBrowsers(),
           artifacts: () => showArtifacts(),
           files: () => officeShow('files!'),
-          assistant: () => ({ exists: assist.exists, state: assist.state, act: assist.act || null }),
+          // in a pane, the outer page's (a pane does not listen to the assistant itself)
+          assistant: () => { if (PANE) { try { const a = parent.__crewAssist?.(); if (a) return JSON.parse(a); } catch (e) {} } return { exists: assist.exists, state: assist.state, act: assist.act || null }; },
           // in a pane, the outer page's assistant (a pane has none of its own on screen)
           openAssistant: () => { if (PANE) { try { parent.postMessage({ crew: 'assist' }, location.origin); } catch (e) {} } else assistToggle(true); },
           enter: (key) => select(key),
@@ -7273,9 +7276,9 @@ form.inline .fbtn{font:13px var(--sans);background:var(--surface);border-radius:
     fab.title = t('assistOpen'); fab.setAttribute('aria-label', t('assistOpen'));
     fab.prepend(assistBot(), el('span', 'flabel', t('assistTitle')));
     fab.addEventListener('click', () => assistToggle(!assist.open));
-    // one there from before: listen at once, for the badge and the alerts (the outer page's, not a pane's)
-    if (!PANE) fetch('/api/assistant?token=' + encodeURIComponent(token)).then((r) => (r.ok ? r.json() : null)).then((j) => {
-      if (j && j.assistant) { assist.exists = true; setAssistLook(j.assistant.avatar); assistConnect(); }
+    // one there from before: listen at once, for the badge and the alerts (the outer page; a pane only takes its look)
+    fetch('/api/assistant?token=' + encodeURIComponent(token)).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (j && j.assistant) { assist.exists = true; setAssistLook(j.assistant.avatar); if (!PANE) assistConnect(); }
     }).catch(() => {});
   }
   assistInit();
