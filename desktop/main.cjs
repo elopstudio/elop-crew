@@ -64,6 +64,7 @@ const TEXT = {
     termCmd: '명령 프롬프트', termIn: '프로젝트 폴더에서 열기', termFailed: '셸을 시작하지 못했습니다.',
     termRename: '이름 바꾸기', termPin: '고정', termUnpin: '고정 해제', termDup: '복제 — 같은 셸·폴더로 새 터미널', termClear: '출력 지우기',
     termSplitRight: '오른쪽으로 분할', termSplitDown: '아래로 분할',
+    dockBottom: '패널을 아래에', dockLeft: '패널을 왼쪽에', dockRight: '패널을 오른쪽에',
     termLeft: '왼쪽으로 옮기기', termRight: '오른쪽으로 옮기기', termClose: '탭 닫기', termCloseOthers: '다른 탭 닫기 (고정 탭은 남김)', termCloseRight: '오른쪽 탭 닫기 (고정 탭은 남김)',
     hooksAgain: 'Claude Code hook을 이 앱 기준으로 다시 설치할까요?', hooksUpdate: '모니터 hook을 새 버전으로 갱신할까요?', hooksAsk: 'Claude Code에 모니터 hook을 설치할까요?',
     hooksWhy: (file) => '승인·질문에 답하기, 권한 모드 표시, 에이전트에게 메시지 보내기, 리더에게 팀원 알려 주기에 필요합니다.\n' + file + ' 의 모니터 항목만 추가·교체하고, 다른 설정은 그대로 둡니다 (백업: settings.json.before-agent-monitor).\n',
@@ -92,6 +93,7 @@ const TEXT = {
     termCmd: 'Command Prompt', termIn: 'Open in a project folder', termFailed: 'Could not start the shell.',
     termRename: 'Rename', termPin: 'Pin', termUnpin: 'Unpin', termDup: 'Duplicate — a new terminal, same shell and folder', termClear: 'Clear the output',
     termSplitRight: 'Split right', termSplitDown: 'Split down',
+    dockBottom: 'Panel at the bottom', dockLeft: 'Panel on the left', dockRight: 'Panel on the right',
     termLeft: 'Move left', termRight: 'Move right', termClose: 'Close the tab', termCloseOthers: 'Close the others (pinned stay)', termCloseRight: 'Close those to the right (pinned stay)',
     hooksAgain: 'Reinstall the Claude Code hooks for this app?', hooksUpdate: 'Update the monitor hooks to the new version?', hooksAsk: 'Install the monitor hooks in Claude Code?',
     hooksWhy: (file) => 'They let you answer approvals and questions, show permission modes, send messages to agents, and tell leaders who is on their team.\nOnly the monitor\'s entries in ' + file + ' are added or replaced; every other setting stays as it is (backup: settings.json.before-agent-monitor).\n',
@@ -256,11 +258,20 @@ function layout() {
   if (!win) return
   const { width, height } = win.getContentBounds()
   strip.setBounds({ x: 0, y: 0, width, height: STRIP })
-  // the terminal panel, when shown, under the page: the page keeps at least 120 px
-  const room = Math.max(0, height - STRIP)
-  const th = term && termOpen ? Math.max(140, Math.min(termH || termHeight(), room - 120)) : 0
-  page.setBounds({ x: 0, y: STRIP, width, height: room - th })
-  if (term) { term.setVisible(termOpen); if (termOpen) term.setBounds({ x: 0, y: STRIP + room - th, width, height: th }) }
+  // the terminal panel, when shown, under the page or beside it (left or right, as the person docked it): the page
+  // keeps at least 120 px of height, or 320 of width
+  const room = Math.max(0, height - STRIP), shown = !!term && termOpen
+  if (termDock === 'bottom') {
+    const th = shown ? Math.max(140, Math.min(termH || termHeight(), room - 120)) : 0
+    page.setBounds({ x: 0, y: STRIP, width, height: room - th })
+    if (shown) term.setBounds({ x: 0, y: STRIP + room - th, width, height: th })
+  } else {
+    const tw = shown ? Math.max(TERM_MIN_W, Math.min(termW || termWidth(), width - 320)) : 0
+    const left = termDock === 'left'
+    page.setBounds({ x: left ? tw : 0, y: STRIP, width: width - tw, height: room })
+    if (shown) term.setBounds({ x: left ? 0 : width - tw, y: STRIP, width: tw, height: room })
+  }
+  if (term) term.setVisible(termOpen)
 }
 // the usual shortcuts, in either view: zoom, reload, back / forward
 function shortcuts(wc) {
@@ -316,8 +327,26 @@ function memoryCheck() {
 /* ── the terminal panel ── */
 // A view under the page with the shells installed here (terminal.cjs runs them). Hidden, its shells keep running;
 // the panel's height is kept in the settings.
-let termOpen = false, termH = 0, termKeep = null
+// It sits at the bottom, or on the left or right (termDock); its height there, or its width beside the page, kept apart.
+let termOpen = false, termH = 0, termW = 0, termKeep = null, termDock = 'bottom'
+const TERM_MIN_W = 260, DOCKS = ['bottom', 'left', 'right']
 const termHeight = () => { const h = Number(readSettings().termHeight); return h >= 140 ? h : 300 }
+const termWidth = () => { const w = Number(readSettings().termWidth); return w >= TERM_MIN_W ? w : 560 }
+function setDock(d) {
+  if (!DOCKS.includes(d)) return
+  termDock = d
+  if (readSettings().termDock !== d) writeSettings({ ...readSettings(), termDock: d })
+  if (term && !term.webContents.isDestroyed()) term.webContents.send('monitor-term-dock', d)
+  layout()
+}
+// where the panel goes: a menu under the button at x, y (in the panel)
+function dockMenu(x, y) {
+  if (!term || !win) return
+  const item = (d, key) => ({ label: t(key), type: 'radio', checked: termDock === d, click: () => setDock(d) })
+  const b = term.getBounds()
+  Menu.buildFromTemplate([item('bottom', 'dockBottom'), item('left', 'dockLeft'), item('right', 'dockRight')])
+    .popup({ window: win, x: Math.round(b.x + x), y: Math.round(b.y + y) })
+}
 terminals.onSend((event, ...a) => { if (term) term.webContents.send('monitor-term-' + event, ...a) })
 terminals.keepIn(path.join(app.getPath('userData'), 'terminals.json'), durable)
 function toggleTerminal(show = !termOpen) {
@@ -332,7 +361,7 @@ function toggleTerminal(show = !termOpen) {
     term.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0f1116' : '#ffffff')
     win.contentView.addChildView(term)
     const wc = term.webContents
-    wc.loadFile(path.join(__dirname, 'terminal.html'), { query: { platform: process.platform, lang } })
+    wc.loadFile(path.join(__dirname, 'terminal.html'), { query: { platform: process.platform, lang, dock: termDock } })
     wc.on('did-finish-load', () => { if (termOpen && term) wc.send('monitor-term-shown') })
     wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' } })
     wc.on('will-navigate', (e) => e.preventDefault())
@@ -371,7 +400,7 @@ async function termMenu(x, y) {
     ...shells.map((s) => ({ label: s.id === 'cmd' ? t('termCmd') : s.name, type: 'checkbox', checked: s.id === def, click: () => startShell(s.id) })),
     ...(projects.length ? [{ type: 'separator' }, { label: t('termIn'), submenu: projects.map((p) => ({ label: p.name + '   ' + p.root, click: () => startShell(null, p.root) })) }] : []),
   ])
-  if (term && win) menu.popup({ window: win, x: Math.round(x), y: Math.round(term.getBounds().y + y) })
+  if (term && win) menu.popup({ window: win, x: Math.round(term.getBounds().x + x), y: Math.round(term.getBounds().y + y) })
 }
 // a tab's own menu (right-click on it); what is picked is done by the panel
 function tabMenu(id, s, x, y) {
@@ -394,7 +423,7 @@ function tabMenu(id, s, x, y) {
     { label: t('termCloseOthers'), enabled: !!s.others, click: run('closeOthers') },
     { label: t('termCloseRight'), enabled: !!s.toRight, click: run('closeRight') },
   ])
-  menu.popup({ window: win, x: Math.round(x), y: Math.round(term.getBounds().y + y) })
+  menu.popup({ window: win, x: Math.round(term.getBounds().x + x), y: Math.round(term.getBounds().y + y) })
 }
 // The monitor's assistant (in the server, in this process) sees the terminals: the tabs and their shells, the last of
 // what one printed (as the panel draws it, else from what was kept), and types into one — but only once the person
@@ -447,19 +476,30 @@ ipcMain.handle('monitor-term', async (e, action, ...a) => {
   if (action === 'tabMenu') tabMenu(a[0], a[1] || {}, a[2], a[3])
   if (action === 'hide') toggleTerminal(false)
   if (action === 'menu') termMenu(a[0], a[1])
+  if (action === 'dockMenu') dockMenu(a[0], a[1])
+  if (action === 'dock') setDock(String(a[0]))
+  if (action === 'getDock') return termDock
   if (action === 'copy') clipboard.writeText(String(a[0] || ''))
   if (action === 'paste') return clipboard.readText()
   return null
 })
 ipcMain.on('monitor-term-write', (e, id, data) => { if (fromTerm(e)) terminals.write(id, data) })
-// the panel's top edge dragged to a height on the screen
-ipcMain.on('monitor-term-drag', (e, screenY) => {
-  if (!fromTerm(e) || !win || !Number.isFinite(screenY)) return
+// the panel's inner edge (its top at the bottom, the side next to the page beside it) dragged to a place on the screen
+ipcMain.on('monitor-term-drag', (e, screenY, screenX) => {
+  if (!fromTerm(e) || !win) return
   const b = win.getContentBounds()
-  termH = Math.max(140, Math.min(b.y + b.height - screenY, b.height - STRIP - 120))
+  let keep
+  if (termDock === 'bottom') {
+    if (!Number.isFinite(screenY)) return
+    termH = Math.max(140, Math.min(b.y + b.height - screenY, b.height - STRIP - 120)); keep = { termHeight: termH }
+  } else {
+    if (!Number.isFinite(screenX)) return
+    const w = termDock === 'left' ? screenX - b.x : b.x + b.width - screenX
+    termW = Math.max(TERM_MIN_W, Math.min(w, b.width - 320)); keep = { termWidth: termW }
+  }
   layout()
   clearTimeout(termKeep)
-  termKeep = setTimeout(() => writeSettings({ ...readSettings(), termHeight: termH }), 400)
+  termKeep = setTimeout(() => writeSettings({ ...readSettings(), ...keep }), 400)
 })
 let tray = null, quitting = false
 // the window opens where it was and as big as it was, maximised if it was — unless that place is on no screen now
@@ -490,6 +530,7 @@ function showWindow() {
     ...titleBar(),
   })
   if (at && readSettings().maximized) win.maximize()
+  if (DOCKS.includes(readSettings().termDock)) termDock = readSettings().termDock
   const safe = { contextIsolation: true, sandbox: true }
   strip = new WebContentsView({ webPreferences: { ...safe, preload: path.join(__dirname, 'preload.cjs') } })
   // the page gets the same bridge, for the theme and the language it tells the app

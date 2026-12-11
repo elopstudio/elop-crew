@@ -20,8 +20,12 @@ contextBridge.exposeInMainWorld('monitorTerm', {
   // the shells to start, as a menu under the button at x, y
   menu: (x, y) => call('menu', x, y),
   hide: () => call('hide'),
-  // dragging the panel's top edge: the pointer's height on the screen
-  drag: (screenY) => ipcRenderer.send('monitor-term-drag', screenY),
+  // dragging the panel's inner edge (top at the bottom, the side next to the page beside it): the pointer on the screen
+  drag: (screenY, screenX) => ipcRenderer.send('monitor-term-drag', screenY, screenX),
+  // where the panel sits (bottom, left, right): a menu under the button at x, y; the side it was put on
+  dockMenu: (x, y) => call('dockMenu', x, y),
+  dock: (side) => call('dock', side),
+  onDock: (fn) => ipcRenderer.on('monitor-term-dock', (_e, d) => fn(d)),
   copy: (text) => call('copy', text),
   paste: () => call('paste'),
   onData: (fn) => ipcRenderer.on('monitor-term-data', (_e, id, d) => fn(id, d)),

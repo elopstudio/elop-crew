@@ -13,6 +13,16 @@ body{display:flex;flex-direction:column;font:600 12px system-ui,"Segoe UI","Noto
 /* the top edge: drag it to make the panel taller or shorter */
 #grip{position:absolute;left:0;right:0;top:0;height:5px;cursor:ns-resize;z-index:2}
 #grip:hover,#grip.on{background:var(--accent)}
+/* beside the page (docked left or right): the edge next to it is the one to drag, and a line marks it */
+body[data-dock="left"]{border-right:1px solid var(--line);box-sizing:border-box}
+body[data-dock="right"]{border-left:1px solid var(--line);box-sizing:border-box}
+body[data-dock="left"] #grip,body[data-dock="right"] #grip{top:0;bottom:0;width:5px;height:auto;cursor:ew-resize}
+body[data-dock="left"] #grip{left:auto;right:0}
+body[data-dock="right"] #grip{left:0;right:auto}
+body[data-dock="left"] #bar,body[data-dock="right"] #bar{border-top:0}
+/* the hide button points to the side the panel goes away to */
+body[data-dock="left"] #hide svg{transform:rotate(90deg)}
+body[data-dock="right"] #hide svg{transform:rotate(-90deg)}
 #bar{display:flex;align-items:stretch;gap:4px;height:32px;flex:none;padding:0 6px;background:var(--bar);border-top:1px solid var(--line);border-bottom:1px solid var(--line);user-select:none}
 #bar>button.ic,#bar>#msg{align-self:center}
 #tabs{display:flex;align-items:stretch;min-width:0;overflow-x:auto;scrollbar-width:none;margin-left:-6px}
@@ -49,6 +59,9 @@ button.ic svg{width:14px;height:14px}
 #keysPop kbd{font:600 11px ui-monospace,Consolas,monospace;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--bg);color:var(--text)}
 #keysPop dd{margin:0;color:var(--muted)}
 button.ic.on{background:var(--hover);color:var(--text)}
+/* the dock button: a window with the panel's side drawn in it */
+#dock path{stroke:currentColor;stroke-width:1.5;display:none}
+body[data-dock="bottom"] #dock .d-bottom,body[data-dock="left"] #dock .d-left,body[data-dock="right"] #dock .d-right{display:inline}
 .grow{flex:1}
 #views{flex:1;min-height:0;position:relative}
 /* a tab: its panes side by side (row) or stacked (column), a line between them to drag */
@@ -80,6 +93,7 @@ button.ic.on{background:var(--hover);color:var(--text)}
   <button class="ic" id="split" data-tip="split"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2.8v10.4" stroke="currentColor" stroke-width="1.5"/></svg></button>
   <span id="msg"></span>
   <span class="grow"></span>
+  <button class="ic" id="dock" data-tip="dock" aria-haspopup="menu"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path class="d-bottom" d="M1.8 9.4h12.4"/><path class="d-left" d="M6.2 2.8v10.4"/><path class="d-right" d="M9.8 2.8v10.4"/></svg></button>
   <button class="ic" id="keys" data-tip="keys" aria-expanded="false" aria-controls="keysPop"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4 6.6h.01M6.3 6.6h.01M8.6 6.6h.01M10.9 6.6h.01M4.8 9.6h6.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
   <button class="ic" id="hide" data-tip="hide"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4.5l4 4 4-4M3 12.5h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 </div>
@@ -95,7 +109,8 @@ const TEXT = {
     kPanel: '패널 보이기·숨기기', kNew: '새 탭', kClose: '창 닫기 (마지막 창이면 탭까지)', kDup: '탭 복제 (같은 셸·폴더)', kSplitR: '오른쪽으로 분할', kSplitD: '아래로 분할',
     kGrow: '분할 창 크게·작게', kBeside: '옆 창으로', kZoom: '이 창만 크게 보기, 다시 누르면 원래대로', kNext: '다음·이전 탭', kPg: '이전·다음 탭 (Shift 와 함께: 탭 옮기기)',
     kNth: '그 번호의 탭 (9: 마지막)', kFont: '글자 크기 크게·작게·원래대로', kRename: '탭 이름 바꾸기', kCopy: '선택한 글 복사 (없으면 셸로 Ctrl+C)', kPaste: '붙여넣기', kClear: '출력 지우기',
-    newTerm: '새 터미널 (Ctrl+Shift+T)', pick: '셸 고르기', split: '오른쪽으로 분할 (Ctrl+Shift+5)', hide: '패널 숨기기 (Ctrl+`)', close: '닫기', tabs: '터미널',
+    newTerm: '새 터미널 (Ctrl+Shift+T)', pick: '셸 고르기', split: '오른쪽으로 분할 (Ctrl+Shift+5)', splitDown: '아래로 분할 (Alt+Shift+-)', hide: '패널 숨기기 (Ctrl+`)', close: '닫기', tabs: '터미널',
+    dock: '패널 위치 — 아래·왼쪽·오른쪽',
     closePane: '이 창 닫기 (Ctrl+Shift+W)', panes: (n) => n + '개로 분할됨', zoomed: '한 창만 크게 보는 중 (Ctrl+Shift+Z)',
     cmd: '명령 프롬프트', failed: '셸을 시작하지 못했습니다: ', rename: '더블클릭하거나 F2 를 눌러 이름 바꾸기 · 끌어서 옮기기 · 오른쪽 클릭: 고정·분할·복제·닫기', pinned: '고정됨', renamePh: '비우면 원래 이름',
   },
@@ -104,7 +119,8 @@ const TEXT = {
     kPanel: 'Show or hide the panel', kNew: 'A new tab', kClose: 'Close the pane (the tab, with its last)', kDup: 'Duplicate the tab (same shell and folder)', kSplitR: 'Split right', kSplitD: 'Split down',
     kGrow: 'Make the pane bigger or smaller', kBeside: 'The pane beside', kZoom: 'Show the pane alone, and back', kNext: 'The next / previous tab', kPg: 'The previous / next tab (with Shift: move the tab)',
     kNth: 'That tab (9: the last)', kFont: 'Text size: bigger / smaller / as it was', kRename: 'Rename the tab', kCopy: 'Copy the selection (none: Ctrl+C goes to the shell)', kPaste: 'Paste', kClear: 'Clear the output',
-    newTerm: 'New terminal (Ctrl+Shift+T)', pick: 'Pick a shell', split: 'Split right (Ctrl+Shift+5)', hide: 'Hide the panel (Ctrl+`)', close: 'Close', tabs: 'Terminals',
+    newTerm: 'New terminal (Ctrl+Shift+T)', pick: 'Pick a shell', split: 'Split right (Ctrl+Shift+5)', splitDown: 'Split down (Alt+Shift+-)', hide: 'Hide the panel (Ctrl+`)', close: 'Close', tabs: 'Terminals',
+    dock: 'Where the panel sits — bottom, left, right',
     closePane: 'Close this pane (Ctrl+Shift+W)', panes: (n) => 'Split in ' + n, zoomed: 'One pane shown alone (Ctrl+Shift+Z)',
     cmd: 'Command Prompt', failed: 'Could not start the shell: ', rename: 'Double-click or press F2 to rename · drag to move · right-click: pin, split, duplicate, close', pinned: 'Pinned', renamePh: 'Empty for the usual name',
   },
@@ -113,6 +129,16 @@ let lang = TEXT[qs.get('lang')] ? qs.get('lang') : 'en'
 const t = (k, ...a) => { const v = TEXT[lang][k]; return typeof v === 'function' ? v(...a) : v }
 const $ = (id) => document.getElementById(id)
 const api = window.monitorTerm
+// where the panel sits: at the bottom, or beside the page on the left or right (the app says, and when it changes)
+let dock = ['left', 'right'].includes(qs.get('dock')) ? qs.get('dock') : 'bottom'
+function setDock(d) {
+  dock = ['left', 'right'].includes(d) ? d : 'bottom'
+  document.body.dataset.dock = dock
+  $('grip').setAttribute('aria-orientation', dock === 'bottom' ? 'horizontal' : 'vertical')
+  const s = $('split'); s.dataset.tip = dock === 'bottom' ? 'split' : 'splitDown'
+  s.querySelector('svg path').setAttribute('d', dock === 'bottom' ? 'M8 2.8v10.4' : 'M1.8 8h12.4')
+  words()
+}
 const MAX_PANES = 4
 function words() {
   document.documentElement.lang = lang
@@ -546,6 +572,7 @@ api.onOpened((info) => {
   const g = newGroup(); addPane(g, info); select(g.gid); sync()
 })
 api.onShown(() => ready.then(() => { if (!groups.size) openNew(); else select(active) }))
+api.onDock(setDock)
 api.onLang((l) => {
   if (!TEXT[l] || l === lang) return
   lang = l; words()
@@ -554,7 +581,9 @@ window.addEventListener('focus', () => groups.get(active)?.focus?.term.focus())
 
 $('new').addEventListener('click', () => openNew())
 $('pick').addEventListener('click', () => { const r = $('pick').getBoundingClientRect(); api.menu(Math.round(r.left), Math.round(r.bottom)) })
-$('split').addEventListener('click', () => split(groups.get(active), 'row'))
+// beside the page the panel is narrow: its split button stacks the panes instead
+$('split').addEventListener('click', () => split(groups.get(active), dock === 'bottom' ? 'row' : 'column'))
+$('dock').addEventListener('click', () => { const r = $('dock').getBoundingClientRect(); api.dockMenu(Math.round(r.left), Math.round(r.bottom)) })
 $('hide').addEventListener('click', () => api.hide())
 
 // the keyboard button: the panel's keys, over the terminals; again, Esc or a click elsewhere closes them
@@ -585,15 +614,15 @@ $('keys').addEventListener('click', () => keysPop())
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('keysPop').hidden) { e.preventDefault(); keysPop(false) } }, true)
 document.addEventListener('mousedown', (e) => { if (!$('keysPop').hidden && !e.target.closest('#keysPop, #keys')) keysPop(false) }, true)
 
-// the top edge, dragged: the app sets the panel's height from where the pointer is
+// the inner edge, dragged: the app sets the panel's height (or its width beside the page) from where the pointer is
 const grip = $('grip')
 grip.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; grip.setPointerCapture(e.pointerId); grip.classList.add('on') })
-grip.addEventListener('pointermove', (e) => { if (grip.hasPointerCapture(e.pointerId)) api.drag(e.screenY) })
+grip.addEventListener('pointermove', (e) => { if (grip.hasPointerCapture(e.pointerId)) api.drag(e.screenY, e.screenX) })
 const done = (e) => { grip.classList.remove('on'); try { grip.releasePointerCapture(e.pointerId) } catch {} }
 grip.addEventListener('pointerup', done)
 grip.addEventListener('pointercancel', done)
 
-words()
+setDock(dock)
 // the shells still running from before this view was drawn (the window closed to the tray and opened again), in
 // their tabs and panes; and the tabs of the app's last run, each pane's old output drawn and a new shell started
 // under it, in the folder it was last in
